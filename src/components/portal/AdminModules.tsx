@@ -21,33 +21,12 @@ import {
 import { usePlc } from '../../context/PlcContext';
 import { formatPKTDateTime, getTodayPKT } from '../../data/defaults';
 import { exportLegalDocx, printLegalDocument } from '../../lib/exportDocument';
+import { compressImageToCloudDataUrl } from '../../lib/imageCompression';
 import type { BlogPost, HearingRecord, LegalDocumentRecord, UserRole } from '../../types/plc';
 import { MediaImage } from '../MediaImage';
 import { PlcLogo } from '../PlcLogo';
 import { BlogCommentsAdmin } from './BlogCommentsAdmin';
-
-function compressImageToDataUrl(file: File, maxDim = 900, quality = 0.82): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error('Could not read file'));
-    reader.onload = () => {
-      const img = new Image();
-      img.onerror = () => reject(new Error('Invalid image'));
-      img.onload = () => {
-        const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.max(1, Math.round(img.width * scale));
-        canvas.height = Math.max(1, Math.round(img.height * scale));
-        const ctx = canvas.getContext('2d');
-        if (!ctx) return resolve(String(reader.result));
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        resolve(canvas.toDataURL('image/jpeg', quality));
-      };
-      img.src = String(reader.result);
-    };
-    reader.readAsDataURL(file);
-  });
-}
+import { CloudSyncBar } from './CloudSyncBar';
 
 export const HearingsModule: React.FC = () => {
   const { state, saveHearing, deleteHearing } = usePlc();
@@ -171,8 +150,8 @@ export const HearingsModule: React.FC = () => {
       </div>
 
       {show && (
-        <div className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4">
-          <form onSubmit={handleSave} className="bg-white border border-[#174A32]/20 p-6 w-full max-w-xl grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-xs max-h-[92vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-2.5 sm:p-4 overflow-y-auto">
+          <form onSubmit={handleSave} className="bg-white border border-[#174A32]/20 p-4 sm:p-6 w-full max-w-xl grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-xs max-h-[92dvh] overflow-y-auto">
             <h3 className="sm:col-span-2 font-display text-2xl text-[#101411] pb-2 border-b border-[#174A32]/12">
               {editingId ? 'Edit Court Hearing' : 'Schedule Court Hearing'}
             </h3>
@@ -526,8 +505,8 @@ export const DocumentsLibraryModule: React.FC = () => {
       </div>
 
       {activeDoc && (
-        <div className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4">
-          <div className="bg-white w-full max-w-3xl border border-[#174A32]/20 p-6 space-y-4 max-h-[90vh] overflow-y-auto text-xs">
+        <div className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-2.5 sm:p-4 overflow-y-auto">
+          <div className="bg-white w-full max-w-3xl border border-[#174A32]/20 p-4 sm:p-6 space-y-4 max-h-[92dvh] overflow-y-auto text-xs">
             <h3 className="font-display text-2xl text-[#101411]">Read / Edit Legal Document</h3>
             <input
               value={editTitle}
@@ -636,16 +615,24 @@ export const ExecutivesMediaModule: React.FC = () => {
     file?: File
   ) => {
     if (!file) return;
-    const dataUrl = await compressImageToDataUrl(file, key === 'logoDataUrl' ? 600 : 960);
-    updateMedia({ [key]: dataUrl });
-    setMsg('Authentic photograph saved and live across the public website.');
+    try {
+      const dataUrl = await compressImageToCloudDataUrl(file, key === 'logoDataUrl' ? 600 : 960);
+      updateMedia({ [key]: dataUrl });
+      setMsg('Authentic photograph saved and live across the public website.');
+    } catch {
+      setMsg('Could not process that image. Please try a JPEG, PNG, or WebP file.');
+    }
   };
 
   const handleUploadExec = async (id: string, file?: File) => {
     if (!file) return;
-    const dataUrl = await compressImageToDataUrl(file, 880);
-    updateExecutive(id, { photoDataUrl: dataUrl });
-    setMsg('Executive member portrait updated.');
+    try {
+      const dataUrl = await compressImageToCloudDataUrl(file, 860);
+      updateExecutive(id, { photoDataUrl: dataUrl });
+      setMsg('Executive member portrait updated.');
+    } catch {
+      setMsg('Could not process that image. Please try a JPEG, PNG, or WebP file.');
+    }
   };
 
   const brandSlots: {
@@ -663,6 +650,7 @@ export const ExecutivesMediaModule: React.FC = () => {
 
   return (
     <div className="space-y-6">
+      <CloudSyncBar />
       {msg && (
         <div className="p-3 bg-[#EDF4EF] border border-[#08783C]/30 text-xs font-semibold text-[#064D2C]">{msg}</div>
       )}
@@ -750,8 +738,12 @@ const ExecutiveCrudRoster: React.FC = () => {
 
   const handleUploadExec = async (id: string, file?: File) => {
     if (!file) return;
-    const dataUrl = await compressImageToDataUrl(file, 880);
-    updateExecutive(id, { photoDataUrl: dataUrl });
+    try {
+      const dataUrl = await compressImageToCloudDataUrl(file, 860);
+      updateExecutive(id, { photoDataUrl: dataUrl });
+    } catch {
+      // ignore invalid file
+    }
   };
 
   return (
@@ -1158,7 +1150,7 @@ export const SettingsModule: React.FC = () => {
         <div className="bg-white border border-[#174A32]/15 p-5 space-y-3">
           <h3 className="font-display text-xl text-[#101411]">Environment &amp; Local Mode</h3>
           <p className="text-[#4F6156]">
-            Timezone: <strong>{state.settings.timezone}</strong> · Storage: <strong>Local Browser (No DB Connected)</strong>
+            Timezone: <strong>{state.settings.timezone}</strong> · Public Photos &amp; Blogs: <strong>Firebase Cloud Sync</strong> · Case Records: <strong>Local Browser</strong>
           </p>
           <p className="text-[#4F6156]">
             AI Drafting API: <strong>{aiConfigured ? 'Configured on Server' : 'GEMINI_API_KEY not set'}</strong> · SMTP / WhatsApp API: <strong>Not connected</strong>
@@ -1293,7 +1285,7 @@ export const BlogsAdminModule: React.FC = () => {
   const handleCoverUpload = async (file?: File) => {
     if (!file) return;
     try {
-      const dataUrl = await compressImageToDataUrl(file, 1000, 0.82);
+      const dataUrl = await compressImageToCloudDataUrl(file, 900);
       setCoverImageDataUrl(dataUrl);
       setStatusMsg('Cover image compressed and attached. Save or publish to push live.');
       setErrorMsg('');
@@ -1397,6 +1389,7 @@ export const BlogsAdminModule: React.FC = () => {
 
   return (
     <div className="space-y-6">
+      <CloudSyncBar />
       {/* Header Banner */}
       <div className="bg-[#064D2C] text-white p-5 sm:p-6 flex flex-col gap-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -1726,14 +1719,14 @@ export const BlogsAdminModule: React.FC = () => {
               {liveCount} Live · {draftCount} Drafts · {featuredCount} Featured
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2 text-xs">
-            <div className="relative">
+          <div className="flex flex-wrap items-center gap-2 text-xs w-full lg:w-auto">
+            <div className="relative w-full sm:w-auto flex-1 sm:flex-none">
               <Search className="w-3.5 h-3.5 text-[#4F6156] absolute left-2.5 top-1/2 -translate-y-1/2" />
               <input
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search title, author, category..."
-                className="pl-8 pr-3 py-1.5 border border-[#174A32]/25 bg-[#FAF9F4] w-52 outline-none focus:border-[#064D2C]"
+                className="pl-8 pr-3 py-2 sm:py-1.5 border border-[#174A32]/25 bg-[#FAF9F4] w-full sm:w-52 outline-none focus:border-[#064D2C]"
               />
             </div>
             <select
@@ -1904,8 +1897,8 @@ export const BlogsAdminModule: React.FC = () => {
 
       {/* Live Bilingual Article Preview Modal */}
       {previewPost && (
-        <div className="fixed inset-0 z-50 bg-black/65 flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-[#FAF9F4] w-full max-w-3xl border border-[#C5A56A]/60 shadow-2xl max-h-[90vh] flex flex-col overflow-hidden">
+        <div className="fixed inset-0 z-50 bg-black/65 flex items-center justify-center p-2.5 sm:p-4 overflow-y-auto">
+          <div className="bg-[#FAF9F4] w-full max-w-3xl border border-[#C5A56A]/60 shadow-2xl max-h-[92dvh] flex flex-col overflow-hidden">
             <div className="px-5 py-3.5 bg-[#101411] text-white flex items-center justify-between gap-3">
               <div className="flex items-center gap-3">
                 <span className="text-xs font-extrabold tracking-[0.1em] text-[#C5A56A]">

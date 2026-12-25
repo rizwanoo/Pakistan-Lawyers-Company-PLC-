@@ -1,0 +1,126 @@
+{
+  "entities": {
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Trusted chamber administrator record granting write access to public website media, executives, and blogs.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 200 },
+        "role": { "type": "string", "enum": ["owner", "admin"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "role", "createdAt"]
+    },
+    "PublicMediaAsset": {
+      "title": "PublicMediaAsset",
+      "description": "Individual compressed JPEG/PNG/WebP brand photograph or PLC logo displayed across the public website.",
+      "type": "object",
+      "properties": {
+        "slotKey": {
+          "type": "string",
+          "enum": [
+            "logoDataUrl",
+            "ownerGownPhotoUrl",
+            "ownerHeroPhotoUrl",
+            "ownerChamberPhotoUrl",
+            "ownerPodiumPhotoUrl",
+            "clientInteractionPhotoUrl"
+          ]
+        },
+        "dataUrl": {
+          "type": "string",
+          "minLength": 22,
+          "maxLength": 450000,
+          "pattern": "^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$"
+        },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["slotKey", "dataUrl", "updatedBy", "updatedAt"]
+    },
+    "PublicExecutive": {
+      "title": "PublicExecutive",
+      "description": "Publicly displayed advocate/executive member profile and optional compressed portrait photograph.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "designation": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "shortBio": { "type": "string", "maxLength": 1200 },
+        "verifiedDetails": { "type": "array", "description": "Up to 12 verified credential lines." },
+        "displayOrder": { "type": "number" },
+        "visible": { "type": "boolean" },
+        "isFounder": { "type": "boolean" },
+        "photoDataUrl": {
+          "type": "string",
+          "maxLength": 450000,
+          "pattern": "^($|data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$)"
+        },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "fullName", "designation", "shortBio", "displayOrder", "visible", "updatedBy", "updatedAt"]
+    },
+    "PublicBlogPost": {
+      "title": "PublicBlogPost",
+      "description": "Published bilingual legal blog, article, or chamber news item synced to the public /blogs page.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "titleEn": { "type": "string", "maxLength": 240 },
+        "titleUr": { "type": "string", "maxLength": 240 },
+        "category": { "type": "string", "maxLength": 120 },
+        "author": { "type": "string", "maxLength": 140 },
+        "publishDate": { "type": "string", "maxLength": 40 },
+        "excerptEn": { "type": "string", "maxLength": 1000 },
+        "excerptUr": { "type": "string", "maxLength": 1000 },
+        "bodyEn": { "type": "string", "maxLength": 20000 },
+        "bodyUr": { "type": "string", "maxLength": 20000 },
+        "coverImageUrl": {
+          "type": "string",
+          "maxLength": 450000,
+          "pattern": "^($|https?://.{1,500}|data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$)"
+        },
+        "featured": { "type": "boolean" },
+        "published": { "type": "boolean" },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "titleEn", "category", "author", "publishDate", "published", "updatedBy", "updatedAt"]
+    },
+    "PublicChamberSettings": {
+      "title": "PublicChamberSettings",
+      "description": "Public display flags for Pakistan Lawyers Company website.",
+      "type": "object",
+      "properties": {
+        "consentConfirmedForClientPhoto": { "type": "boolean" },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["consentConfirmedForClientPhoto", "updatedBy", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Trusted admin allowlist documents keyed by Firebase Auth UID."
+    },
+    "/publicMedia/{slotKey}": {
+      "schema": { "$ref": "#/entities/PublicMediaAsset" },
+      "description": "Public brand logo and authentic chamber photographs displayed to all website visitors."
+    },
+    "/publicExecutives/{execId}": {
+      "schema": { "$ref": "#/entities/PublicExecutive" },
+      "description": "Public executive advocate profiles and portraits."
+    },
+    "/publicBlogs/{blogId}": {
+      "schema": { "$ref": "#/entities/PublicBlogPost" },
+      "description": "Published blogs, legal updates, and optional cover images."
+    },
+    "/publicSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/PublicChamberSettings" },
+      "description": "Non-PII public display configuration (document id: chamber)."
+    }
+  }
+}

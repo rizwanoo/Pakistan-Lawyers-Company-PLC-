@@ -96,13 +96,13 @@ export const BlogCommentsAdmin: React.FC = () => {
               Every public submission waits in Pending Review until an advocate approves or hides it. Private article inquiries go to Portal → Enquiries.
             </p>
           </div>
-          <div className="relative">
+          <div className="relative w-full sm:w-auto">
             <Search className="w-3.5 h-3.5 text-[#4F6156] absolute left-2.5 top-1/2 -translate-y-1/2" />
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search commenter or article..."
-              className="pl-8 pr-3 py-1.5 border border-[#174A32]/25 bg-[#FAF9F4] w-56 outline-none focus:border-[#064D2C]"
+              className="pl-8 pr-3 py-2 sm:py-1.5 border border-[#174A32]/25 bg-[#FAF9F4] w-full sm:w-56 outline-none focus:border-[#064D2C]"
             />
           </div>
         </div>

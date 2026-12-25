@@ -273,8 +273,8 @@ export const SeniorCounselChat: React.FC<SeniorCounselChatProps> = ({
         </div>
 
         {/* Right: Senior Counsel Conversation Workspace */}
-        <div className="xl:col-span-8 bg-white border border-[#174A32]/15 flex flex-col" style={{ minHeight: '580px', maxHeight: '720px' }}>
-          <div className="px-5 py-3.5 bg-[#101411] text-white border-b border-[#C5A56A]/45 flex items-center justify-between gap-3">
+        <div className="xl:col-span-8 bg-white border border-[#174A32]/15 flex flex-col min-h-[420px] sm:min-h-[520px] lg:min-h-[580px] max-h-[75dvh] lg:max-h-[720px]">
+          <div className="px-3.5 sm:px-5 py-3 sm:py-3.5 bg-[#101411] text-white border-b border-[#C5A56A]/45 flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="w-8 h-8 rounded-full bg-[#C5A56A]/20 border border-[#C5A56A]/70 flex items-center justify-center shrink-0">
                 <Sparkles className="w-4 h-4 text-[#C5A56A]" />
@@ -292,14 +292,14 @@ export const SeniorCounselChat: React.FC<SeniorCounselChatProps> = ({
             </div>
           </div>
 
-          <div className="flex-1 overflow-y-auto p-5 space-y-4 bg-[#FAF9F4]">
+          <div className="flex-1 overflow-y-auto p-3.5 sm:p-5 space-y-4 bg-[#FAF9F4]">
             {messages.map((m, idx) => (
               <div
                 key={idx}
                 className={`flex flex-col ${m.role === 'user' ? 'items-end' : 'items-start'}`}
               >
                 <div
-                  className={`max-w-[90%] px-4 py-3 text-xs sm:text-[13px] ${
+                  className={`max-w-[94%] sm:max-w-[88%] px-3.5 sm:px-4 py-2.5 sm:py-3 text-xs sm:text-[13px] ${
                     m.role === 'user'
                       ? 'bg-[#064D2C] text-white font-medium whitespace-pre-wrap'
                       : 'bg-white border border-[#174A32]/15 text-[#18211C] shadow-xs'

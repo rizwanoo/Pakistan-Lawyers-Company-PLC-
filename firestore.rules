@@ -1,0 +1,215 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOwnerUid(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'awanruwu5678@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidImageDataUrl(val) {
+      return val is string
+        && val.size() >= 22
+        && val.size() <= 450000
+        && val.matches('^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$');
+    }
+
+    function isValidOptionalImageDataUrl(val) {
+      return val is string && (val.size() == 0 || isValidImageDataUrl(val));
+    }
+
+    function isValidOptionalCoverUrl(val) {
+      return val is string && (
+        val.size() == 0 ||
+        (val.size() <= 508 && val.matches('^https?://[^\\s]+$')) ||
+        isValidImageDataUrl(val)
+      );
+    }
+
+    function isValidAdminUser(data) {
+      return data.keys().hasAll(['uid', 'email', 'role', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'role', 'createdAt'])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && data.role in ['owner', 'admin']
+        && data.createdAt == request.time;
+    }
+
+    function isValidPublicMedia(data) {
+      return data.keys().hasAll(['slotKey', 'dataUrl', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['slotKey', 'dataUrl', 'updatedBy', 'updatedAt'])
+        && data.slotKey in [
+          'logoDataUrl',
+          'ownerGownPhotoUrl',
+          'ownerHeroPhotoUrl',
+          'ownerChamberPhotoUrl',
+          'ownerPodiumPhotoUrl',
+          'clientInteractionPhotoUrl'
+        ]
+        && isValidImageDataUrl(data.dataUrl)
+        && data.updatedBy == request.auth.uid
+        && data.updatedAt == request.time;
+    }
+
+    function isValidPublicExecutive(data) {
+      return data.keys().hasAll(['id', 'fullName', 'designation', 'shortBio', 'displayOrder', 'visible', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'fullName', 'designation', 'shortBio', 'verifiedDetails', 'displayOrder', 'visible', 'isFounder', 'photoDataUrl', 'updatedBy', 'updatedAt'])
+        && isValidId(data.id)
+        && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 160
+        && data.designation is string && data.designation.size() >= 1 && data.designation.size() <= 180
+        && data.shortBio is string && data.shortBio.size() <= 1200
+        && (!('verifiedDetails' in data) || (
+          data.verifiedDetails is list
+          && data.verifiedDetails.size() <= 12
+          && (data.verifiedDetails.size() == 0 || (data.verifiedDetails[0] is string && data.verifiedDetails[0].size() <= 240))
+        ))
+        && data.displayOrder is number && data.displayOrder >= 0 && data.displayOrder <= 999
+        && data.visible is bool
+        && (!('isFounder' in data) || data.isFounder is bool)
+        && (!('photoDataUrl' in data) || isValidOptionalImageDataUrl(data.photoDataUrl))
+        && data.updatedBy == request.auth.uid
+        && data.updatedAt == request.time;
+    }
+
+    function isValidPublicBlog(data) {
+      return data.keys().hasAll(['id', 'titleEn', 'category', 'author', 'publishDate', 'published', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'titleEn', 'titleUr', 'category', 'author', 'publishDate', 'excerptEn', 'excerptUr', 'bodyEn', 'bodyUr', 'coverImageUrl', 'featured', 'published', 'updatedBy', 'updatedAt'])
+        && isValidId(data.id)
+        && data.titleEn is string && data.titleEn.size() <= 240
+        && (!('titleUr' in data) || (data.titleUr is string && data.titleUr.size() <= 240))
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 120
+        && data.author is string && data.author.size() >= 1 && data.author.size() <= 140
+        && data.publishDate is string && data.publishDate.size() >= 4 && data.publishDate.size() <= 40
+        && (!('excerptEn' in data) || (data.excerptEn is string && data.excerptEn.size() <= 1000))
+        && (!('excerptUr' in data) || (data.excerptUr is string && data.excerptUr.size() <= 1000))
+        && (!('bodyEn' in data) || (data.bodyEn is string && data.bodyEn.size() <= 20000))
+        && (!('bodyUr' in data) || (data.bodyUr is string && data.bodyUr.size() <= 20000))
+        && (!('coverImageUrl' in data) || isValidOptionalCoverUrl(data.coverImageUrl))
+        && (!('featured' in data) || data.featured is bool)
+        && data.published is bool
+        && data.updatedBy == request.auth.uid
+        && data.updatedAt == request.time;
+    }
+
+    function isValidPublicSettings(data) {
+      return data.keys().hasAll(['consentConfirmedForClientPhoto', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['consentConfirmedForClientPhoto', 'updatedBy', 'updatedAt'])
+        && data.consentConfirmedForClientPhoto is bool
+        && data.updatedBy == request.auth.uid
+        && data.updatedAt == request.time;
+    }
+
+    // Connectivity health probe
+    match /test/connection {
+      allow get: if true;
+      allow write: if false;
+    }
+
+    // Trusted admins allowlist (no public reads or self-writes)
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && (isOwnerUid(uid) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(uid) && isValidAdminUser(incoming()) && incoming().uid == uid;
+      allow update: if isAdmin()
+        && isValidId(uid)
+        && isValidAdminUser(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'role']);
+      allow delete: if isAdmin() && isValidId(uid);
+    }
+
+    // Public brand logo & authentic photographs (world-readable, admin-only writes)
+    match /publicMedia/{slotKey} {
+      allow get: if isValidId(slotKey);
+      allow list: if true;
+      allow create: if isAdmin()
+        && isValidId(slotKey)
+        && isValidPublicMedia(incoming())
+        && incoming().slotKey == slotKey;
+      allow update: if isAdmin()
+        && isValidId(slotKey)
+        && isValidPublicMedia(incoming())
+        && incoming().slotKey == existing().slotKey
+        && incoming().diff(existing()).affectedKeys().hasOnly(['dataUrl', 'updatedBy', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(slotKey);
+    }
+
+    // Public executive profiles & portraits
+    match /publicExecutives/{execId} {
+      allow get: if isValidId(execId) && (existing().visible == true || isAdmin());
+      allow list: if resource.data.visible == true || isAdmin();
+      allow create: if isAdmin()
+        && isValidId(execId)
+        && isValidPublicExecutive(incoming())
+        && incoming().id == execId;
+      allow update: if isAdmin()
+        && isValidId(execId)
+        && isValidPublicExecutive(incoming())
+        && incoming().id == existing().id
+        && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'designation', 'shortBio', 'verifiedDetails', 'displayOrder', 'visible', 'isFounder', 'photoDataUrl', 'updatedBy', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(execId);
+    }
+
+    // Public published blogs, articles & chamber news
+    match /publicBlogs/{blogId} {
+      allow get: if isValidId(blogId) && (existing().published == true || isAdmin());
+      allow list: if resource.data.published == true || isAdmin();
+      allow create: if isAdmin()
+        && isValidId(blogId)
+        && isValidPublicBlog(incoming())
+        && incoming().id == blogId;
+      allow update: if isAdmin()
+        && isValidId(blogId)
+        && isValidPublicBlog(incoming())
+        && incoming().id == existing().id
+        && incoming().diff(existing()).affectedKeys().hasOnly(['titleEn', 'titleUr', 'category', 'author', 'publishDate', 'excerptEn', 'excerptUr', 'bodyEn', 'bodyUr', 'coverImageUrl', 'featured', 'published', 'updatedBy', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(blogId);
+    }
+
+    // Public display flags (only document id 'chamber')
+    match /publicSettings/{settingId} {
+      allow get: if settingId == 'chamber';
+      allow list: if false;
+      allow create: if isAdmin()
+        && settingId == 'chamber'
+        && isValidPublicSettings(incoming());
+      allow update: if isAdmin()
+        && settingId == 'chamber'
+        && isValidPublicSettings(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['consentConfirmedForClientPhoto', 'updatedBy', 'updatedAt']);
+      allow delete: if false;
+    }
+  }
+}

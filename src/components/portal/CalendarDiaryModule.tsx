@@ -239,15 +239,15 @@ export const CalendarDiaryModule: React.FC<Props> = ({ initialMode = 'calendar' 
   return (
     <div className="space-y-6">
       {/* Toolbar */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-white border border-[#174A32]/15 p-4">
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="inline-flex bg-[#EEF1EF] p-1">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 sm:gap-4 bg-white border border-[#174A32]/15 p-3.5 sm:p-4">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2.5 sm:gap-3">
+          <div className="inline-flex bg-[#EEF1EF] p-1 overflow-x-auto max-w-full">
             {(['daily', 'weekly', 'monthly', 'agenda'] as const).map((m) => (
               <button
                 key={m}
                 type="button"
                 onClick={() => setView(m)}
-                className={`px-3.5 py-1.5 text-xs font-semibold capitalize cursor-pointer ${
+                className={`px-2.5 sm:px-3.5 py-1.5 text-xs font-semibold capitalize cursor-pointer whitespace-nowrap flex-1 sm:flex-none ${
                   view === m ? 'bg-white text-[#064D2C] shadow-sm' : 'text-[#4F6156]'
                 }`}
               >
@@ -256,7 +256,7 @@ export const CalendarDiaryModule: React.FC<Props> = ({ initialMode = 'calendar' 
             ))}
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
               onClick={() => (view === 'monthly' ? shiftMonth(-1) : shiftDays(view === 'weekly' ? -7 : -1))}
@@ -280,27 +280,27 @@ export const CalendarDiaryModule: React.FC<Props> = ({ initialMode = 'calendar' 
             >
               <ChevronRight className="w-4 h-4" />
             </button>
-            <span className="ml-2 text-sm font-bold text-[#101411] whitespace-nowrap">
+            <span className="ml-1 sm:ml-2 text-xs sm:text-sm font-bold text-[#101411] whitespace-nowrap">
               {view === 'daily' ? selectedDate : monthLabel}
             </span>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div className="relative">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 w-full lg:w-auto">
+          <div className="relative w-full sm:w-auto">
             <Search className="w-3.5 h-3.5 text-[#4F6156] absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search client, court, judge..."
-              className="pl-8 pr-3 py-2 text-xs border border-[#174A32]/20 bg-[#FAF9F4] w-52 outline-none focus:border-[#064D2C]"
+              className="pl-8 pr-3 py-2 text-xs border border-[#174A32]/20 bg-[#FAF9F4] w-full sm:w-52 outline-none focus:border-[#064D2C]"
             />
           </div>
           <button
             type="button"
             onClick={() => openNewEvent('Client Meeting')}
-            className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#064D2C] text-white text-xs font-bold hover:bg-[#08783C] cursor-pointer whitespace-nowrap"
+            className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 sm:py-2 bg-[#064D2C] text-white text-xs font-bold hover:bg-[#08783C] cursor-pointer whitespace-nowrap w-full sm:w-auto"
           >
             <Plus className="w-3.5 h-3.5" />
             Add Entry
@@ -321,7 +321,7 @@ export const CalendarDiaryModule: React.FC<Props> = ({ initialMode = 'calendar' 
             </div>
             <div className="grid grid-cols-7 divide-x divide-y divide-[#174A32]/10">
               {monthDays.map((dateStr, idx) => {
-                if (!dateStr) return <div key={`empty-${idx}`} className="min-h-[92px] bg-[#FAF9F4]/60" />;
+                if (!dateStr) return <div key={`empty-${idx}`} className="min-h-[54px] sm:min-h-[82px] lg:min-h-[92px] bg-[#FAF9F4]/60" />;
                 const events = filteredEvents.filter((e) => e.date === dateStr);
                 const isSelected = dateStr === selectedDate;
                 const isToday = dateStr === today;
@@ -331,12 +331,12 @@ export const CalendarDiaryModule: React.FC<Props> = ({ initialMode = 'calendar' 
                     key={dateStr}
                     type="button"
                     onClick={() => selectDateAndLoadDiary(dateStr)}
-                    className={`min-h-[92px] p-2 text-left flex flex-col gap-1 transition-colors cursor-pointer ${
+                    className={`min-h-[54px] sm:min-h-[82px] lg:min-h-[92px] p-1 sm:p-2 text-left flex flex-col gap-1 transition-colors cursor-pointer ${
                       isSelected ? 'bg-[#EDF4EF] ring-1 ring-inset ring-[#064D2C]' : 'hover:bg-[#FAF9F4]'
                     }`}
                   >
                     <span
-                      className={`text-xs font-semibold tabular-nums ${
+                      className={`text-[11px] sm:text-xs font-semibold tabular-nums ${
                         isToday
                           ? 'text-white bg-[#064D2C] px-1.5 py-0.5 self-start'
                           : 'text-[#202923]'
@@ -344,23 +344,44 @@ export const CalendarDiaryModule: React.FC<Props> = ({ initialMode = 'calendar' 
                     >
                       {dayNum}
                     </span>
-                    {events.slice(0, 2).map((ev) => (
-                      <div
-                        key={ev.id}
-                        className={`text-[10px] leading-tight truncate px-1.5 py-0.5 font-medium ${
-                          ev.eventType === 'Court Hearing' || ev.eventType === 'Court Appearance'
-                            ? 'bg-[#C5A56A]/25 text-[#5E4618]'
-                            : 'bg-[#064D2C]/10 text-[#064D2C]'
-                        }`}
-                      >
-                        {ev.startTime} {ev.title}
+                    {/* Compact dots on phones */}
+                    {events.length > 0 && (
+                      <div className="flex sm:hidden flex-wrap gap-1 mt-0.5">
+                        {events.slice(0, 3).map((ev) => (
+                          <span
+                            key={ev.id}
+                            className={`w-1.5 h-1.5 rounded-full ${
+                              ev.eventType === 'Court Hearing' || ev.eventType === 'Court Appearance'
+                                ? 'bg-[#C5A56A]'
+                                : 'bg-[#064D2C]'
+                            }`}
+                          />
+                        ))}
+                        {events.length > 3 && (
+                          <span className="text-[8px] font-bold text-[#4F6156] leading-none">+</span>
+                        )}
                       </div>
-                    ))}
-                    {events.length > 2 && (
-                      <span className="text-[10px] text-[#4F6156] tabular-nums">
-                        +{events.length - 2} more
-                      </span>
                     )}
+                    {/* Full labels on tablet/desktop */}
+                    <div className="hidden sm:flex flex-col gap-1 w-full">
+                      {events.slice(0, 2).map((ev) => (
+                        <div
+                          key={ev.id}
+                          className={`text-[10px] leading-tight truncate px-1.5 py-0.5 font-medium ${
+                            ev.eventType === 'Court Hearing' || ev.eventType === 'Court Appearance'
+                              ? 'bg-[#C5A56A]/25 text-[#5E4618]'
+                              : 'bg-[#064D2C]/10 text-[#064D2C]'
+                          }`}
+                        >
+                          {ev.startTime} {ev.title}
+                        </div>
+                      ))}
+                      {events.length > 2 && (
+                        <span className="text-[10px] text-[#4F6156] tabular-nums">
+                          +{events.length - 2} more
+                        </span>
+                      )}
+                    </div>
                   </button>
                 );
               })}
@@ -690,8 +711,8 @@ export const CalendarDiaryModule: React.FC<Props> = ({ initialMode = 'calendar' 
 
       {/* Event Creation / Editing Modal */}
       {showEventModal && (
-        <div className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white w-full max-w-2xl border border-[#174A32]/20 p-6 max-h-[92vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-2.5 sm:p-4 overflow-y-auto">
+          <div className="bg-white w-full max-w-2xl border border-[#174A32]/20 p-4 sm:p-6 max-h-[92dvh] overflow-y-auto">
             <div className="flex items-center justify-between pb-3 border-b border-[#174A32]/15">
               <h3 className="font-display text-2xl text-[#101411]">
                 {editingId ? 'Edit Calendar Event' : 'Schedule Diary Event'}

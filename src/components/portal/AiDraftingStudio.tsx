@@ -336,13 +336,13 @@ export const AiDraftingStudio: React.FC = () => {
   return (
     <div className="space-y-6">
       {/* Header, Workspace Mode & Language Selector */}
-      <div className="bg-[#064D2C] text-white p-6 flex flex-col gap-4">
+      <div className="bg-[#064D2C] text-white p-4 sm:p-6 flex flex-col gap-4">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div>
-            <p className="text-[11px] font-semibold tracking-[0.16em] text-[#C5A56A]">
+          <div className="min-w-0">
+            <p className="text-[10.5px] sm:text-[11px] font-semibold tracking-[0.14em] sm:tracking-[0.16em] text-[#C5A56A]">
               PLC AI Senior Legal Counsel &amp; Drafting Suite
             </p>
-            <h2 className="font-display text-2xl sm:text-3xl mt-1">
+            <h2 className="font-display text-xl sm:text-3xl mt-1 leading-tight">
               {workspaceMode === 'counsel'
                 ? 'Senior Legal Counsel AI — Sialkot Chambers'
                 : 'Bilingual Drafting Studio — English & اردو'}
@@ -354,11 +354,11 @@ export const AiDraftingStudio: React.FC = () => {
             </p>
           </div>
 
-          <div className="inline-flex items-center bg-[#101411]/60 p-1 border border-[#C5A56A]/35 shrink-0 self-start">
+          <div className="inline-flex items-center bg-[#101411]/60 p-1 border border-[#C5A56A]/35 shrink-0 self-start max-w-full">
             <button
               type="button"
               onClick={() => setLanguage('en')}
-              className={`px-5 py-2 text-xs font-bold tracking-[0.06em] cursor-pointer transition-colors ${
+              className={`px-3 sm:px-5 py-2 text-[11px] sm:text-xs font-bold tracking-[0.04em] sm:tracking-[0.06em] cursor-pointer transition-colors whitespace-nowrap ${
                 language === 'en' ? 'bg-[#C5A56A] text-[#101411]' : 'text-white/80 hover:text-white'
               }`}
             >
@@ -367,7 +367,7 @@ export const AiDraftingStudio: React.FC = () => {
             <button
               type="button"
               onClick={() => setLanguage('ur')}
-              className={`px-5 py-2 text-sm font-bold font-urdu cursor-pointer transition-colors ${
+              className={`px-3 sm:px-5 py-2 text-xs sm:text-sm font-bold font-urdu cursor-pointer transition-colors whitespace-nowrap ${
                 language === 'ur' ? 'bg-[#C5A56A] text-[#101411]' : 'text-white/80 hover:text-white'
               }`}
             >
@@ -695,7 +695,7 @@ export const AiDraftingStudio: React.FC = () => {
                   ? 'یہاں اپنا اردو قانونی مسودہ لکھیں یا بائیں جانب سے AI مسودہ تیار کریں۔ دائیں سے بائیں (RTL) ترتیب فعال ہے۔'
                   : 'Write or edit your legal document manually here, or click "Generate Legal Draft" to produce a structured working draft for advocate review.'
               }
-              className={`w-full p-5 border border-[#174A32]/20 bg-[#FAF9F4] focus:bg-white outline-none text-sm leading-relaxed resize-y ${
+              className={`w-full p-3.5 sm:p-5 min-h-[280px] sm:min-h-[380px] border border-[#174A32]/20 bg-[#FAF9F4] focus:bg-white outline-none text-sm leading-relaxed resize-y ${
                 language === 'ur' ? 'urdu-editor text-base' : 'font-serif text-[15px]'
               }`}
             />
@@ -769,11 +769,11 @@ export const AiDraftingStudio: React.FC = () => {
                     key={d.id}
                     type="button"
                     onClick={() => loadExistingDoc(d)}
-                    className="w-full py-2.5 text-left flex items-center justify-between gap-4 hover:bg-[#FAF9F4] px-2 cursor-pointer text-xs"
+                    className="w-full py-2.5 text-left flex flex-col sm:flex-row sm:items-center justify-between gap-1 sm:gap-4 hover:bg-[#FAF9F4] px-2 cursor-pointer text-xs"
                   >
-                    <div>
-                      <span className="font-semibold text-[#101411]">{d.title}</span>
-                      <span className="text-[#4F6156] ml-2">
+                    <div className="min-w-0">
+                      <span className="font-semibold text-[#101411] break-words">{d.title}</span>
+                      <span className="block sm:inline text-[#4F6156] sm:ml-2">
                         {d.language === 'ur' ? 'اردو' : 'EN'} · {d.documentType} · v{d.versionNumber}
                       </span>
                     </div>

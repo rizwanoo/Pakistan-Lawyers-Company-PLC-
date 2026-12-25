@@ -1,5 +1,20 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
+import { doc, getDoc } from 'firebase/firestore';
 import { createAnonymizedDemoRecords, createInitialPlcState } from '../data/defaults';
+import {
+  BRAND_MEDIA_KEYS,
+  deletePublicBlogFromCloud,
+  deletePublicExecutiveFromCloud,
+  deletePublicMediaFromCloud,
+  fetchPublicCloudSnapshot,
+  savePublicBlogToCloud,
+  savePublicExecutiveToCloud,
+  savePublicMediaToCloud,
+  savePublicSettingsToCloud,
+  syncAllLocalPublicAssetsToCloud,
+} from '../lib/cloudSync';
+import { auth, CLOUD_OWNER_EMAIL, db, googleProvider } from '../lib/firebase';
 import type {
   AuditLogEntry,
   BlogComment,
@@ -275,6 +290,18 @@ interface PlcContextValue {
   refreshHealth: () => Promise<void>;
   storageError: string | null;
 
+  // Cloud Sync (Firebase Firestore — permanent public photos, executives & published blogs)
+  cloudUser: User | null;
+  cloudAuthReady: boolean;
+  isCloudAdmin: boolean;
+  cloudSyncing: boolean;
+  cloudError: string | null;
+  cloudNotice: string | null;
+  clearCloudMessages: () => void;
+  signInCloudAdmin: () => Promise<void>;
+  signOutCloudAdmin: () => Promise<void>;
+  syncLocalAssetsToCloud: () => Promise<{ mediaCount: number; execCount: number; blogCount: number } | null>;
+
   // Auth
   loginWithSession: (session: ActiveSession) => void;
   logout: (reason?: string) => void;
@@ -415,6 +442,237 @@ export const PlcProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   });
   const [aiConfigured, setAiConfigured] = useState<boolean | null>(null);
   const [storageError, setStorageError] = useState<string | null>(null);
+  const [cloudUser, setCloudUser] = useState<User | null>(null);
+  const [cloudAuthReady, setCloudAuthReady] = useState(false);
+  const [isCloudAdmin, setIsCloudAdmin] = useState(false);
+  const [cloudSyncing, setCloudSyncing] = useState(false);
+  const [cloudError, setCloudError] = useState<string | null>(null);
+  const [cloudNotice, setCloudNotice] = useState<string | null>(null);
+
+  const stateRef = useRef<PlcState>(state);
+  const cloudUserRef = useRef<User | null>(cloudUser);
+  const isCloudAdminRef = useRef<boolean>(isCloudAdmin);
+
+  useEffect(() => {
+    stateRef.current = state;
+  }, [state]);
+
+  useEffect(() => {
+    cloudUserRef.current = cloudUser;
+  }, [cloudUser]);
+
+  useEffect(() => {
+    isCloudAdminRef.current = isCloudAdmin;
+  }, [isCloudAdmin]);
+
+  const formatCloudError = useCallback((err: unknown): string => {
+    const raw = err instanceof Error ? err.message : String(err);
+    try {
+      const parsed = JSON.parse(raw) as { error?: string };
+      if (parsed?.error) return parsed.error;
+    } catch {
+      // plain string error
+    }
+    return raw || 'Cloud sync failed. Please try again.';
+  }, []);
+
+  const clearCloudMessages = useCallback(() => {
+    setCloudError(null);
+    setCloudNotice(null);
+  }, []);
+
+  const runCloudWrite = useCallback(
+    (task: (uid: string) => Promise<void>, successMessage?: string) => {
+      const user = cloudUserRef.current;
+      if (!user || !isCloudAdminRef.current) return;
+      setCloudSyncing(true);
+      setCloudError(null);
+      task(user.uid)
+        .then(() => {
+          if (successMessage) setCloudNotice(successMessage);
+        })
+        .catch((err) => {
+          setCloudError(formatCloudError(err));
+        })
+        .finally(() => {
+          setCloudSyncing(false);
+        });
+    },
+    [formatCloudError]
+  );
+
+  // Track Firebase Google Auth state for Cloud Admin sync
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, async (user) => {
+      setCloudUser(user);
+      if (!user) {
+        setIsCloudAdmin(false);
+        setCloudAuthReady(true);
+        return;
+      }
+      const isPrimaryOwner =
+        Boolean(user.emailVerified) &&
+        user.email?.toLowerCase() === CLOUD_OWNER_EMAIL.toLowerCase();
+      if (isPrimaryOwner) {
+        setIsCloudAdmin(true);
+        setCloudAuthReady(true);
+        return;
+      }
+      if (user.emailVerified) {
+        try {
+          const snap = await getDoc(doc(db, 'admins', user.uid));
+          setIsCloudAdmin(snap.exists());
+        } catch {
+          setIsCloudAdmin(false);
+        }
+      } else {
+        setIsCloudAdmin(false);
+      }
+      setCloudAuthReady(true);
+    });
+    return () => unsub();
+  }, []);
+
+  // Load permanent public cloud media, executives, and published blogs once on mount
+  useEffect(() => {
+    let active = true;
+    fetchPublicCloudSnapshot()
+      .then((snapshot) => {
+        if (!active) return;
+        const hasMedia = Object.keys(snapshot.media).length > 0;
+        const hasExecs = snapshot.executives.length > 0;
+        const hasBlogs = snapshot.blogs.length > 0;
+        const hasConsent = typeof snapshot.consentConfirmedForClientPhoto === 'boolean';
+        if (!hasMedia && !hasExecs && !hasBlogs && !hasConsent) return;
+
+        setState((prev) => {
+          const mergedMedia = hasMedia ? { ...prev.media, ...snapshot.media } : prev.media;
+
+          let mergedExecs = prev.executives;
+          if (hasExecs) {
+            const cloudById = new Map(snapshot.executives.map((ex) => [ex.id, ex]));
+            const updatedLocal = prev.executives.map((localEx) => {
+              const cloudEx = cloudById.get(localEx.id);
+              if (!cloudEx) return localEx;
+              cloudById.delete(localEx.id);
+              return {
+                ...localEx,
+                ...cloudEx,
+                secondaryPhotos: localEx.secondaryPhotos,
+              };
+            });
+            const extraCloud = Array.from(cloudById.values());
+            mergedExecs = [...updatedLocal, ...extraCloud].sort(
+              (a, b) => a.displayOrder - b.displayOrder
+            );
+          }
+
+          let mergedBlogs = prev.blogs;
+          if (hasBlogs) {
+            const cloudBlogById = new Map(snapshot.blogs.map((b) => [b.id, b]));
+            const updatedLocalBlogs = prev.blogs.map((localPost) => {
+              const cloudPost = cloudBlogById.get(localPost.id);
+              if (!cloudPost) return localPost;
+              cloudBlogById.delete(localPost.id);
+              return {
+                ...localPost,
+                ...cloudPost,
+              };
+            });
+            const extraCloudBlogs = Array.from(cloudBlogById.values());
+            mergedBlogs = [...updatedLocalBlogs, ...extraCloudBlogs].sort(
+              (a, b) =>
+                Number(b.featured) - Number(a.featured) ||
+                b.publishedDate.localeCompare(a.publishedDate)
+            );
+          }
+
+          const mergedSettings = hasConsent
+            ? {
+                ...prev.settings,
+                consentConfirmedForClientPhoto: Boolean(snapshot.consentConfirmedForClientPhoto),
+              }
+            : prev.settings;
+
+          return {
+            ...prev,
+            media: mergedMedia,
+            executives: mergedExecs,
+            blogs: mergedBlogs,
+            settings: mergedSettings,
+          };
+        });
+      })
+      .catch((err) => {
+        console.warn('Initial cloud snapshot load skipped:', err);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const signInCloudAdmin = useCallback(async () => {
+    setCloudError(null);
+    setCloudNotice(null);
+    setCloudSyncing(true);
+    try {
+      const cred = await signInWithPopup(auth, googleProvider);
+      const user = cred.user;
+      const isOwner =
+        Boolean(user.emailVerified) &&
+        user.email?.toLowerCase() === CLOUD_OWNER_EMAIL.toLowerCase();
+      if (isOwner) {
+        setIsCloudAdmin(true);
+        setCloudNotice('Google Cloud Sync connected. All new uploads save permanently for every visitor.');
+      } else {
+        setIsCloudAdmin(false);
+        setCloudError(`Please sign in with the authorized owner account (${CLOUD_OWNER_EMAIL}).`);
+      }
+    } catch (err) {
+      const code = (err as { code?: string })?.code;
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        setCloudError('Google sign-in popup was closed before completing.');
+      } else {
+        setCloudError(formatCloudError(err));
+      }
+    } finally {
+      setCloudSyncing(false);
+    }
+  }, [formatCloudError]);
+
+  const signOutCloudAdmin = useCallback(async () => {
+    setCloudError(null);
+    setCloudNotice(null);
+    try {
+      await signOut(auth);
+      setIsCloudAdmin(false);
+    } catch (err) {
+      setCloudError(formatCloudError(err));
+    }
+  }, [formatCloudError]);
+
+  const syncLocalAssetsToCloud = useCallback(async () => {
+    const user = cloudUserRef.current;
+    if (!user || !isCloudAdminRef.current) {
+      setCloudError(`Connect Google Cloud Sync with ${CLOUD_OWNER_EMAIL} first.`);
+      return null;
+    }
+    setCloudSyncing(true);
+    setCloudError(null);
+    setCloudNotice(null);
+    try {
+      const result = await syncAllLocalPublicAssetsToCloud(stateRef.current, user.uid);
+      setCloudNotice(
+        `Synced permanently to cloud: ${result.mediaCount} brand photos, ${result.execCount} executive profiles, and ${result.blogCount} published articles.`
+      );
+      return result;
+    } catch (err) {
+      setCloudError(formatCloudError(err));
+      return null;
+    } finally {
+      setCloudSyncing(false);
+    }
+  }, [formatCloudError]);
 
   const setSiteLang = useCallback((lang: 'en' | 'ur') => {
     setSiteLangState(lang);
@@ -769,8 +1027,21 @@ export const PlcProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         media: { ...prev.media, ...patch },
         auditLogs: appendLog(prev, 'Brand Media Updated', `Updated ${Object.keys(patch).join(', ')}.`, 'info'),
       }));
+      const entries = Object.entries(patch) as Array<[keyof BrandMedia, string | undefined]>;
+      const validEntries = entries.filter(([key]) => BRAND_MEDIA_KEYS.includes(key));
+      if (validEntries.length > 0) {
+        runCloudWrite(async (uid) => {
+          for (const [key, val] of validEntries) {
+            if (val) {
+              await savePublicMediaToCloud(key, val, uid);
+            } else {
+              await deletePublicMediaFromCloud(key);
+            }
+          }
+        }, 'Photo permanently saved to cloud for every visitor.');
+      }
     },
-    [appendLog]
+    [appendLog, runCloudWrite]
   );
 
   const addExecutive = useCallback(
@@ -781,19 +1052,31 @@ export const PlcProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         executives: [...prev.executives, next],
         auditLogs: appendLog(prev, 'Executive Added', `Added ${next.fullName} (${next.designation}).`, 'info'),
       }));
+      runCloudWrite(
+        (uid) => savePublicExecutiveToCloud(next, uid),
+        'Executive profile saved to cloud.'
+      );
     },
-    [appendLog]
+    [appendLog, runCloudWrite]
   );
 
   const updateExecutive = useCallback(
     (id: string, patch: Partial<ExecutiveMember>) => {
+      const existing = stateRef.current.executives.find((ex) => ex.id === id);
+      const merged = existing ? { ...existing, ...patch } : null;
       setState((prev) => ({
         ...prev,
         executives: prev.executives.map((ex) => (ex.id === id ? { ...ex, ...patch } : ex)),
         auditLogs: appendLog(prev, 'Executive Profile Updated', `Updated profile ID ${id}.`, 'info'),
       }));
+      if (merged) {
+        runCloudWrite(
+          (uid) => savePublicExecutiveToCloud(merged, uid),
+          patch.photoDataUrl !== undefined ? 'Executive portrait saved permanently to cloud.' : undefined
+        );
+      }
     },
-    [appendLog]
+    [appendLog, runCloudWrite]
   );
 
   const deleteExecutive = useCallback(
@@ -806,8 +1089,9 @@ export const PlcProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           auditLogs: appendLog(prev, 'Executive Removed', `Removed ${target?.fullName || id}.`, 'warning'),
         };
       });
+      runCloudWrite(() => deletePublicExecutiveFromCloud(id));
     },
-    [appendLog]
+    [appendLog, runCloudWrite]
   );
 
   const addService = useCallback(
@@ -847,30 +1131,35 @@ export const PlcProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const saveBlog = useCallback(
     (data: Omit<BlogPost, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }): BlogPost => {
       const now = new Date().toISOString();
-      let record!: BlogPost;
-      setState((prev) => {
-        const existing = data.id ? prev.blogs.find((b) => b.id === data.id) : undefined;
-        record = {
-          ...data,
-          id: existing?.id ?? makeId('blog'),
-          createdAt: existing?.createdAt ?? now,
-          updatedAt: now,
-        };
-        return {
-          ...prev,
-          blogs: existing
-            ? prev.blogs.map((b) => (b.id === record.id ? record : b))
-            : [record, ...prev.blogs],
-          auditLogs: appendLog(
-            prev,
-            existing ? 'Blog Article Updated' : 'Blog Article Created',
-            `"${record.title}" (${record.published ? 'Published' : 'Draft'}).`
-          ),
-        };
-      });
+      const existing = data.id ? stateRef.current.blogs.find((b) => b.id === data.id) : undefined;
+      const record: BlogPost = {
+        ...data,
+        id: existing?.id ?? makeId('blog'),
+        createdAt: existing?.createdAt ?? now,
+        updatedAt: now,
+      };
+      setState((prev) => ({
+        ...prev,
+        blogs: existing
+          ? prev.blogs.map((b) => (b.id === record.id ? record : b))
+          : [record, ...prev.blogs],
+        auditLogs: appendLog(
+          prev,
+          existing ? 'Blog Article Updated' : 'Blog Article Created',
+          `"${record.title}" (${record.published ? 'Published' : 'Draft'}).`
+        ),
+      }));
+      if (record.published) {
+        runCloudWrite(
+          (uid) => savePublicBlogToCloud(record, uid),
+          'Published article and cover photo saved permanently to cloud.'
+        );
+      } else if (existing?.published) {
+        runCloudWrite(() => deletePublicBlogFromCloud(record.id));
+      }
       return record;
     },
-    [appendLog]
+    [appendLog, runCloudWrite]
   );
 
   const deleteBlog = useCallback(
@@ -881,29 +1170,39 @@ export const PlcProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         blogComments: prev.blogComments.filter((c) => c.blogId !== id),
         auditLogs: appendLog(prev, 'Blog Article Deleted', `Deleted article ${id}.`, 'warning'),
       }));
+      runCloudWrite(() => deletePublicBlogFromCloud(id));
     },
-    [appendLog]
+    [appendLog, runCloudWrite]
   );
 
   const togglePublishBlog = useCallback(
     (id: string) => {
-      setState((prev) => {
-        const target = prev.blogs.find((b) => b.id === id);
-        const nextPub = !target?.published;
-        return {
-          ...prev,
-          blogs: prev.blogs.map((b) =>
-            b.id === id ? { ...b, published: nextPub, updatedAt: new Date().toISOString() } : b
-          ),
-          auditLogs: appendLog(
-            prev,
-            nextPub ? 'Blog Article Published' : 'Blog Article Unpublished',
-            `"${target?.title || id}" is now ${nextPub ? 'live on /blogs' : 'hidden as draft'}.`
-          ),
-        };
-      });
+      const target = stateRef.current.blogs.find((b) => b.id === id);
+      const nextPub = !target?.published;
+      const updatedAt = new Date().toISOString();
+      setState((prev) => ({
+        ...prev,
+        blogs: prev.blogs.map((b) =>
+          b.id === id ? { ...b, published: nextPub, updatedAt } : b
+        ),
+        auditLogs: appendLog(
+          prev,
+          nextPub ? 'Blog Article Published' : 'Blog Article Unpublished',
+          `"${target?.title || id}" is now ${nextPub ? 'live on /blogs' : 'hidden as draft'}.`
+        ),
+      }));
+      if (target) {
+        if (nextPub) {
+          runCloudWrite(
+            (uid) => savePublicBlogToCloud({ ...target, published: true, updatedAt }, uid),
+            'Article published permanently to cloud.'
+          );
+        } else {
+          runCloudWrite(() => deletePublicBlogFromCloud(id));
+        }
+      }
     },
-    [appendLog]
+    [appendLog, runCloudWrite]
   );
 
   const submitBlogComment = useCallback(
@@ -991,8 +1290,13 @@ export const PlcProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         settings: { ...prev.settings, ...patch },
         auditLogs: appendLog(prev, 'Settings Updated', `Updated chamber configuration: ${Object.keys(patch).join(', ')}.`, 'info'),
       }));
+      if (typeof patch.consentConfirmedForClientPhoto === 'boolean') {
+        runCloudWrite((uid) =>
+          savePublicSettingsToCloud(Boolean(patch.consentConfirmedForClientPhoto), uid)
+        );
+      }
     },
-    [appendLog]
+    [appendLog, runCloudWrite]
   );
 
   const submitEnquiry = useCallback(
@@ -1594,6 +1898,16 @@ export const PlcProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     aiConfigured,
     refreshHealth,
     storageError,
+    cloudUser,
+    cloudAuthReady,
+    isCloudAdmin,
+    cloudSyncing,
+    cloudError,
+    cloudNotice,
+    clearCloudMessages,
+    signInCloudAdmin,
+    signOutCloudAdmin,
+    syncLocalAssetsToCloud,
     loginWithSession,
     logout,
     ensureOwnerPasswordConfigured,

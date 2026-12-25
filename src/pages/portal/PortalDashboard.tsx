@@ -84,6 +84,7 @@ export const PortalDashboard: React.FC<{ initialTab?: PortalTab }> = ({ initialT
   const [tab, setTab] = useState<PortalTab>(initialTab);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [globalSearch, setGlobalSearch] = useState('');
+  const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
 
   useEffect(() => {
@@ -173,8 +174,8 @@ export const PortalDashboard: React.FC<{ initialTab?: PortalTab }> = ({ initialT
   };
 
   return (
-    <div className="min-h-screen flex bg-[#F4F6F4] text-[#202923]">
-      {/* Sidebar Overlay (mobile) */}
+    <div className="min-h-screen w-full overflow-x-clip flex bg-[#F4F6F4] text-[#202923]">
+      {/* Sidebar Overlay (mobile & tablet) */}
       {sidebarOpen && (
         <div
           className="fixed inset-0 z-40 bg-black/50 lg:hidden"
@@ -184,7 +185,7 @@ export const PortalDashboard: React.FC<{ initialTab?: PortalTab }> = ({ initialT
 
       {/* Left Sidebar */}
       <aside
-        className={`fixed lg:sticky top-0 left-0 z-50 h-screen w-[262px] bg-[#101411] text-white flex flex-col shrink-0 transition-transform duration-200 ${
+        className={`fixed lg:sticky top-0 left-0 z-50 h-[100dvh] w-[82vw] max-w-[272px] lg:w-[262px] bg-[#101411] text-white flex flex-col shrink-0 transition-transform duration-200 ${
           sidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
         }`}
       >
@@ -255,32 +256,45 @@ export const PortalDashboard: React.FC<{ initialTab?: PortalTab }> = ({ initialT
       {/* Main Content Area */}
       <div className="flex-1 min-w-0 flex flex-col">
         {/* Top Portal Header */}
-        <header className="sticky top-0 z-30 h-16 bg-white border-b border-[#174A32]/12 px-4 sm:px-6 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
+        <header className="sticky top-0 z-30 h-14 sm:h-16 bg-white border-b border-[#174A32]/12 px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-4">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setSidebarOpen(true)}
-              className="lg:hidden p-2 -ml-2 text-[#174A32] cursor-pointer"
+              className="lg:hidden p-2 -ml-1 text-[#174A32] hover:bg-[#EDF4EF] cursor-pointer shrink-0"
               aria-label="Open menu"
             >
               <Menu className="w-5 h-5" />
             </button>
             <div className="min-w-0">
-              <h1 className="font-display text-lg sm:text-xl text-[#101411] truncate capitalize">
+              <h1 className="font-display text-base sm:text-xl text-[#101411] truncate capitalize">
                 {visibleNav.find((n) => n.id === tab)?.label ?? 'Dashboard'}
               </h1>
             </div>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
-            {/* Global Search */}
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+            {/* Mobile Search Toggle */}
+            <button
+              type="button"
+              onClick={() => {
+                setMobileSearchOpen((v) => !v);
+                setShowNotifications(false);
+              }}
+              className="md:hidden p-2 border border-[#174A32]/15 hover:bg-[#EDF4EF] cursor-pointer"
+              aria-label="Search clients and cases"
+            >
+              <Search className="w-4 h-4 text-[#174A32]" />
+            </button>
+
+            {/* Desktop/Tablet Global Search */}
             <div className="relative hidden md:block">
               <Search className="w-3.5 h-3.5 text-[#4F6156] absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 value={globalSearch}
                 onChange={(e) => setGlobalSearch(e.target.value)}
                 placeholder="Quick find client or case..."
-                className="pl-8 pr-3 py-1.5 text-xs border border-[#174A32]/20 bg-[#FAF9F4] w-56 outline-none focus:border-[#064D2C]"
+                className="pl-8 pr-3 py-1.5 text-xs border border-[#174A32]/20 bg-[#FAF9F4] w-48 lg:w-56 outline-none focus:border-[#064D2C]"
               />
               {searchMatches.length > 0 && (
                 <div className="absolute right-0 mt-1 w-72 bg-white border border-[#174A32]/20 shadow-lg z-40 divide-y divide-[#174A32]/10">
@@ -306,7 +320,10 @@ export const PortalDashboard: React.FC<{ initialTab?: PortalTab }> = ({ initialT
             <div className="relative">
               <button
                 type="button"
-                onClick={() => setShowNotifications((v) => !v)}
+                onClick={() => {
+                  setShowNotifications((v) => !v);
+                  setMobileSearchOpen(false);
+                }}
                 className="relative p-2 border border-[#174A32]/15 hover:bg-[#EDF4EF] cursor-pointer"
                 aria-label="Reminders and notifications"
               >
@@ -318,7 +335,7 @@ export const PortalDashboard: React.FC<{ initialTab?: PortalTab }> = ({ initialT
                 )}
               </button>
               {showNotifications && (
-                <div className="absolute right-0 mt-2 w-80 bg-white border border-[#174A32]/20 shadow-xl z-40 p-3 space-y-2">
+                <div className="fixed sm:absolute left-3 right-3 sm:left-auto sm:right-0 top-[62px] sm:top-full sm:mt-2 sm:w-80 max-h-[70dvh] overflow-y-auto bg-white border border-[#174A32]/20 shadow-xl z-40 p-3 space-y-2">
                   <div className="flex items-center justify-between pb-2 border-b border-[#174A32]/12">
                     <span className="text-xs font-bold text-[#101411]">Reminders (PKT)</span>
                     <button type="button" onClick={() => setShowNotifications(false)} className="text-[11px] text-[#4F6156] cursor-pointer">Close</button>
@@ -339,7 +356,7 @@ export const PortalDashboard: React.FC<{ initialTab?: PortalTab }> = ({ initialT
 
             {/* Profile Summary */}
             <div className="hidden sm:block text-right pl-2 border-l border-[#174A32]/15">
-              <p className="text-xs font-bold text-[#101411] leading-tight">{session?.fullName}</p>
+              <p className="text-xs font-bold text-[#101411] leading-tight max-w-[140px] truncate">{session?.fullName}</p>
               <p className="text-[10.5px] text-[#08783C] font-semibold uppercase tracking-[0.04em]">
                 {session?.role} · {today}
               </p>
@@ -347,7 +364,52 @@ export const PortalDashboard: React.FC<{ initialTab?: PortalTab }> = ({ initialT
           </div>
         </header>
 
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-[1440px] w-full mx-auto space-y-6">
+        {/* Mobile Quick Search Bar */}
+        {mobileSearchOpen && (
+          <div className="md:hidden bg-white border-b border-[#174A32]/15 px-3 py-2.5 space-y-2">
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-[#4F6156] absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                autoFocus
+                value={globalSearch}
+                onChange={(e) => setGlobalSearch(e.target.value)}
+                placeholder="Quick find client or case..."
+                className="pl-8 pr-8 py-2 text-xs border border-[#174A32]/20 bg-[#FAF9F4] w-full outline-none focus:border-[#064D2C]"
+              />
+              {globalSearch && (
+                <button
+                  type="button"
+                  onClick={() => setGlobalSearch('')}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#4F6156]"
+                  aria-label="Clear search"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+            {searchMatches.length > 0 && (
+              <div className="border border-[#174A32]/15 divide-y divide-[#174A32]/10 bg-[#FAF9F4]">
+                {searchMatches.map((m, i) => (
+                  <button
+                    key={i}
+                    type="button"
+                    onClick={() => {
+                      switchTab(m.target);
+                      setGlobalSearch('');
+                      setMobileSearchOpen(false);
+                    }}
+                    className="w-full px-3 py-2 text-left text-xs hover:bg-[#EDF4EF] cursor-pointer"
+                  >
+                    <div className="font-semibold text-[#101411]">{m.label}</div>
+                    <div className="text-[11px] text-[#4F6156]">{m.sub}</div>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        <main className="flex-1 min-w-0 p-3.5 sm:p-5 lg:p-8 max-w-[1440px] w-full mx-auto space-y-5 sm:space-y-6">
           {storageError && (
             <div className="p-3 bg-red-50 border border-red-200 text-xs text-red-800">
               {storageError}
@@ -372,18 +434,18 @@ export const PortalDashboard: React.FC<{ initialTab?: PortalTab }> = ({ initialT
                       load clearly labelled anonymized sample records to preview every workflow.
                     </p>
                   </div>
-                  <div className="flex flex-wrap gap-2.5 shrink-0">
+                  <div className="flex flex-col sm:flex-row flex-wrap gap-2.5 shrink-0">
                     <button
                       type="button"
                       onClick={() => switchTab('executives')}
-                      className="px-4 py-2.5 bg-[#C5A56A] text-[#101411] text-xs font-bold cursor-pointer"
+                      className="px-4 py-2.5 bg-[#C5A56A] text-[#101411] text-xs font-bold cursor-pointer text-center"
                     >
                       Upload Brand &amp; Lawyer Photos
                     </button>
                     <button
                       type="button"
                       onClick={loadDemoRecords}
-                      className="px-4 py-2.5 border border-white/35 text-white text-xs font-semibold hover:bg-white/10 cursor-pointer"
+                      className="px-4 py-2.5 border border-white/35 text-white text-xs font-semibold hover:bg-white/10 cursor-pointer text-center"
                     >
                       Load Anonymized Sample Data
                     </button>
@@ -392,7 +454,7 @@ export const PortalDashboard: React.FC<{ initialTab?: PortalTab }> = ({ initialT
               )}
 
               {/* Live KPI Strip */}
-              <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-8 gap-4 tabular-nums">
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 2xl:grid-cols-8 gap-2.5 sm:gap-4 tabular-nums">
                 {[
                   { label: 'Total Clients', val: totalClients, onClick: () => switchTab('clients') },
                   { label: 'Active Cases', val: activeCases, onClick: () => switchTab('cases') },
@@ -407,12 +469,12 @@ export const PortalDashboard: React.FC<{ initialTab?: PortalTab }> = ({ initialT
                     key={kpi.label}
                     type="button"
                     onClick={kpi.onClick}
-                    className={`bg-white border p-4 text-left hover:border-[#064D2C] transition-colors cursor-pointer ${
+                    className={`bg-white border p-3 sm:p-4 text-left hover:border-[#064D2C] transition-colors cursor-pointer ${
                       kpi.warn ? 'border-amber-400' : 'border-[#174A32]/15'
                     }`}
                   >
-                    <p className="text-[11px] font-semibold text-[#4F6156]">{kpi.label}</p>
-                    <p className={`font-display text-3xl mt-1 ${kpi.warn ? 'text-amber-700' : 'text-[#064D2C]'}`}>
+                    <p className="text-[10.5px] sm:text-[11px] font-semibold text-[#4F6156] leading-snug">{kpi.label}</p>
+                    <p className={`font-display text-2xl sm:text-3xl mt-1 ${kpi.warn ? 'text-amber-700' : 'text-[#064D2C]'}`}>
                       {kpi.val}
                     </p>
                   </button>

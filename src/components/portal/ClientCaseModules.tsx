@@ -75,22 +75,22 @@ export const ClientsModule: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      <div className="bg-white border border-[#174A32]/15 p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="relative">
+      <div className="bg-white border border-[#174A32]/15 p-3.5 sm:p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3 sm:gap-4">
+        <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 w-full lg:w-auto">
+          <div className="relative w-full sm:w-auto flex-1 sm:flex-none min-w-0">
             <Search className="w-3.5 h-3.5 text-[#4F6156] absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search name, phone, case, court, judge..."
-              className="pl-8 pr-3 py-2 text-xs border border-[#174A32]/20 bg-[#FAF9F4] w-72 outline-none focus:border-[#064D2C]"
+              className="pl-8 pr-3 py-2 text-xs border border-[#174A32]/20 bg-[#FAF9F4] w-full sm:w-72 outline-none focus:border-[#064D2C]"
             />
           </div>
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="px-3 py-2 text-xs border border-[#174A32]/20 bg-[#FAF9F4]"
+            className="px-3 py-2 text-xs border border-[#174A32]/20 bg-[#FAF9F4] flex-1 sm:flex-none"
           >
             <option value="All">All Statuses</option>
             {state.settings.clientStatuses.map((s) => (
@@ -100,7 +100,7 @@ export const ClientsModule: React.FC = () => {
           <button
             type="button"
             onClick={() => setShowArchived((v) => !v)}
-            className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold border cursor-pointer ${
+            className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold border cursor-pointer flex-1 sm:flex-none ${
               showArchived
                 ? 'bg-[#101411] text-white border-[#101411]'
                 : 'border-[#174A32]/20 text-[#4F6156]'
@@ -118,60 +118,90 @@ export const ClientsModule: React.FC = () => {
             setEditing(true);
             setSelected(null);
           }}
-          className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#064D2C] text-white text-xs font-bold hover:bg-[#08783C] cursor-pointer whitespace-nowrap"
+          className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 sm:py-2 bg-[#064D2C] text-white text-xs font-bold hover:bg-[#08783C] cursor-pointer whitespace-nowrap w-full sm:w-auto"
         >
           <Plus className="w-3.5 h-3.5" />
           Add New Client
         </button>
       </div>
 
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
-        <div className={`${selected ? 'xl:col-span-7' : 'xl:col-span-12'} bg-white border border-[#174A32]/15 overflow-x-auto`}>
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 sm:gap-6">
+        <div className={`${selected ? 'xl:col-span-7' : 'xl:col-span-12'} bg-white border border-[#174A32]/15`}>
           {filtered.length === 0 ? (
-            <div className="py-16 text-center px-6">
-              <p className="font-display text-2xl text-[#101411]">No client records found</p>
+            <div className="py-14 sm:py-16 text-center px-5 sm:px-6">
+              <p className="font-display text-xl sm:text-2xl text-[#101411]">No client records found</p>
               <p className="text-xs text-[#4F6156] mt-2 max-w-md mx-auto">
                 No fabricated client profiles are pre-loaded. Add your first real client record or load anonymized demo entries under Settings.
               </p>
             </div>
           ) : (
-            <table className="w-full text-left text-xs min-w-[680px]">
-              <thead className="bg-[#EDF4EF] text-[#174A32] border-b border-[#174A32]/15">
-                <tr>
-                  <th className="py-3 px-4 font-semibold">Client</th>
-                  <th className="py-3 px-4 font-semibold">Case & Matter</th>
-                  <th className="py-3 px-4 font-semibold">Court / Hearing</th>
-                  <th className="py-3 px-4 font-semibold">Advocate</th>
-                  <th className="py-3 px-4 font-semibold">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#174A32]/10">
+            <>
+              {/* Mobile Card List */}
+              <div className="md:hidden divide-y divide-[#174A32]/12">
                 {filtered.map((c) => (
-                  <tr
+                  <button
                     key={c.id}
+                    type="button"
                     onClick={() => setSelected(c)}
-                    className={`cursor-pointer transition-colors ${
-                      selected?.id === c.id ? 'bg-[#EDF4EF]/70' : 'hover:bg-[#FAF9F4]'
+                    className={`w-full text-left p-4 space-y-1.5 text-xs transition-colors cursor-pointer ${
+                      selected?.id === c.id ? 'bg-[#EDF4EF]/75' : 'hover:bg-[#FAF9F4]'
                     }`}
                   >
-                    <td className="py-3 px-4">
-                      <div className="font-semibold text-[#101411]">{c.fullName}</div>
-                      <div className="text-[#4F6156] tabular-nums">{c.phone || '—'} · {c.city}</div>
-                    </td>
-                    <td className="py-3 px-4">
-                      <div className="font-medium text-[#101411]">{c.caseTitle || '—'}</div>
-                      <div className="text-[#4F6156]">{c.caseNumber || 'No Case No.'}</div>
-                    </td>
-                    <td className="py-3 px-4">
-                      <div>{c.courtName || '—'}</div>
-                      <div className="text-[#4F6156] tabular-nums">{c.hearingDate || 'No date set'}</div>
-                    </td>
-                    <td className="py-3 px-4">{c.assignedAdvocate || '—'}</td>
-                    <td className="py-3 px-4 font-semibold text-[#064D2C]">{c.status}</td>
-                  </tr>
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="font-bold text-sm text-[#101411]">{c.fullName}</span>
+                      <span className="font-semibold text-[11px] text-[#064D2C] shrink-0">{c.status}</span>
+                    </div>
+                    <p className="text-[#4F6156] tabular-nums">{c.phone || '—'} · {c.city}</p>
+                    {c.caseTitle && (
+                      <p className="font-medium text-[#202923]">{c.caseTitle} {c.caseNumber ? `(${c.caseNumber})` : ''}</p>
+                    )}
+                    <p className="text-[11px] text-[#4F6156]">
+                      {c.assignedAdvocate || '—'}{c.hearingDate ? ` · Hearing: ${c.hearingDate}` : ''}
+                    </p>
+                  </button>
                 ))}
-              </tbody>
-            </table>
+              </div>
+              {/* Tablet / Desktop Table */}
+              <div className="hidden md:block overflow-x-auto">
+                <table className="w-full text-left text-xs min-w-[680px]">
+                  <thead className="bg-[#EDF4EF] text-[#174A32] border-b border-[#174A32]/15">
+                    <tr>
+                      <th className="py-3 px-4 font-semibold">Client</th>
+                      <th className="py-3 px-4 font-semibold">Case & Matter</th>
+                      <th className="py-3 px-4 font-semibold">Court / Hearing</th>
+                      <th className="py-3 px-4 font-semibold">Advocate</th>
+                      <th className="py-3 px-4 font-semibold">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#174A32]/10">
+                    {filtered.map((c) => (
+                      <tr
+                        key={c.id}
+                        onClick={() => setSelected(c)}
+                        className={`cursor-pointer transition-colors ${
+                          selected?.id === c.id ? 'bg-[#EDF4EF]/70' : 'hover:bg-[#FAF9F4]'
+                        }`}
+                      >
+                        <td className="py-3 px-4">
+                          <div className="font-semibold text-[#101411]">{c.fullName}</div>
+                          <div className="text-[#4F6156] tabular-nums">{c.phone || '—'} · {c.city}</div>
+                        </td>
+                        <td className="py-3 px-4">
+                          <div className="font-medium text-[#101411]">{c.caseTitle || '—'}</div>
+                          <div className="text-[#4F6156]">{c.caseNumber || 'No Case No.'}</div>
+                        </td>
+                        <td className="py-3 px-4">
+                          <div>{c.courtName || '—'}</div>
+                          <div className="text-[#4F6156] tabular-nums">{c.hearingDate || 'No date set'}</div>
+                        </td>
+                        <td className="py-3 px-4">{c.assignedAdvocate || '—'}</td>
+                        <td className="py-3 px-4 font-semibold text-[#064D2C]">{c.status}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
           )}
         </div>
 
@@ -195,7 +225,7 @@ export const ClientsModule: React.FC = () => {
               </button>
             </div>
 
-            <div className="grid grid-cols-2 gap-3 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3 text-xs">
               <div><span className="text-[#4F6156]">Case No:</span> <strong>{selected.caseNumber || '—'}</strong></div>
               <div><span className="text-[#4F6156]">City:</span> <strong>{selected.city || '—'}</strong></div>
               <div><span className="text-[#4F6156]">Matter:</span> <strong>{selected.natureOfMatter || '—'}</strong></div>
@@ -306,8 +336,8 @@ export const ClientsModule: React.FC = () => {
       </div>
 
       {editing && (
-        <div className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white w-full max-w-3xl border border-[#174A32]/20 p-6 max-h-[92vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-2.5 sm:p-4 overflow-y-auto">
+          <div className="bg-white w-full max-w-3xl border border-[#174A32]/20 p-4 sm:p-6 max-h-[92dvh] overflow-y-auto">
             <div className="flex items-center justify-between pb-3 border-b border-[#174A32]/15">
               <h3 className="font-display text-2xl text-[#101411]">
                 {form.id ? 'Edit Client Record' : 'Register New Client'}
@@ -462,14 +492,14 @@ export const CasesModule: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      <div className="bg-white border border-[#174A32]/15 p-4 flex flex-wrap items-center justify-between gap-4">
-        <div className="relative">
+      <div className="bg-white border border-[#174A32]/15 p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
+        <div className="relative w-full sm:w-auto">
           <Search className="w-3.5 h-3.5 text-[#4F6156] absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search case number, title, client..."
-            className="pl-8 pr-3 py-2 text-xs border border-[#174A32]/20 bg-[#FAF9F4] w-72 outline-none focus:border-[#064D2C]"
+            className="pl-8 pr-3 py-2 text-xs border border-[#174A32]/20 bg-[#FAF9F4] w-full sm:w-72 outline-none focus:border-[#064D2C]"
           />
         </div>
         <button
@@ -478,50 +508,75 @@ export const CasesModule: React.FC = () => {
             setForm(emptyCase());
             setShowForm(true);
           }}
-          className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#064D2C] text-white text-xs font-bold hover:bg-[#08783C] cursor-pointer"
+          className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 sm:py-2 bg-[#064D2C] text-white text-xs font-bold hover:bg-[#08783C] cursor-pointer w-full sm:w-auto"
         >
           <Plus className="w-3.5 h-3.5" />
           Create New Case
         </button>
       </div>
 
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
-        <div className={`${selected ? 'xl:col-span-6' : 'xl:col-span-12'} bg-white border border-[#174A32]/15 overflow-x-auto`}>
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 sm:gap-6">
+        <div className={`${selected ? 'xl:col-span-6' : 'xl:col-span-12'} bg-white border border-[#174A32]/15`}>
           {filtered.length === 0 ? (
-            <div className="py-16 text-center px-6">
-              <p className="font-display text-2xl text-[#101411]">No cases registered yet</p>
+            <div className="py-14 sm:py-16 text-center px-5 sm:px-6">
+              <p className="font-display text-xl sm:text-2xl text-[#101411]">No cases registered yet</p>
               <p className="text-xs text-[#4F6156] mt-2">
                 Create a case file linked to a client to track hearings, deadlines, and chronological timelines.
               </p>
             </div>
           ) : (
-            <table className="w-full text-left text-xs min-w-[600px]">
-              <thead className="bg-[#EDF4EF] text-[#174A32] border-b border-[#174A32]/15">
-                <tr>
-                  <th className="py-3 px-4 font-semibold">Case</th>
-                  <th className="py-3 px-4 font-semibold">Client</th>
-                  <th className="py-3 px-4 font-semibold">Next Hearing</th>
-                  <th className="py-3 px-4 font-semibold">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#174A32]/10">
+            <>
+              {/* Mobile Case Card List */}
+              <div className="md:hidden divide-y divide-[#174A32]/12">
                 {filtered.map((c) => (
-                  <tr
+                  <button
                     key={c.id}
+                    type="button"
                     onClick={() => setSelectedId(c.id)}
-                    className={`cursor-pointer ${selectedId === c.id ? 'bg-[#EDF4EF]/70' : 'hover:bg-[#FAF9F4]'}`}
+                    className={`w-full text-left p-4 space-y-1.5 text-xs cursor-pointer ${
+                      selectedId === c.id ? 'bg-[#EDF4EF]/75' : 'hover:bg-[#FAF9F4]'
+                    }`}
                   >
-                    <td className="py-3 px-4">
-                      <div className="font-semibold text-[#101411]">{c.caseTitle}</div>
-                      <div className="text-[#4F6156]">{c.caseNumber || 'No Case No.'}</div>
-                    </td>
-                    <td className="py-3 px-4">{c.clientName || '—'}</td>
-                    <td className="py-3 px-4 tabular-nums">{c.nextHearingDate || '—'}</td>
-                    <td className="py-3 px-4 font-semibold text-[#064D2C]">{c.status}</td>
-                  </tr>
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="font-bold text-sm text-[#101411]">{c.caseTitle}</span>
+                      <span className="font-semibold text-[11px] text-[#064D2C] shrink-0">{c.status}</span>
+                    </div>
+                    <p className="text-[#4F6156]">{c.caseNumber || 'No Case No.'} · {c.clientName || '—'}</p>
+                    <p className="text-[11px] text-[#4F6156] tabular-nums">Next Hearing: {c.nextHearingDate || '—'}</p>
+                  </button>
                 ))}
-              </tbody>
-            </table>
+              </div>
+              {/* Tablet / Desktop Table */}
+              <div className="hidden md:block overflow-x-auto">
+                <table className="w-full text-left text-xs min-w-[600px]">
+                  <thead className="bg-[#EDF4EF] text-[#174A32] border-b border-[#174A32]/15">
+                    <tr>
+                      <th className="py-3 px-4 font-semibold">Case</th>
+                      <th className="py-3 px-4 font-semibold">Client</th>
+                      <th className="py-3 px-4 font-semibold">Next Hearing</th>
+                      <th className="py-3 px-4 font-semibold">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#174A32]/10">
+                    {filtered.map((c) => (
+                      <tr
+                        key={c.id}
+                        onClick={() => setSelectedId(c.id)}
+                        className={`cursor-pointer ${selectedId === c.id ? 'bg-[#EDF4EF]/70' : 'hover:bg-[#FAF9F4]'}`}
+                      >
+                        <td className="py-3 px-4">
+                          <div className="font-semibold text-[#101411]">{c.caseTitle}</div>
+                          <div className="text-[#4F6156]">{c.caseNumber || 'No Case No.'}</div>
+                        </td>
+                        <td className="py-3 px-4">{c.clientName || '—'}</td>
+                        <td className="py-3 px-4 tabular-nums">{c.nextHearingDate || '—'}</td>
+                        <td className="py-3 px-4 font-semibold text-[#064D2C]">{c.status}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
           )}
         </div>
 
@@ -580,7 +635,7 @@ export const CasesModule: React.FC = () => {
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-3 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3 text-xs">
               <div><span className="text-[#4F6156]">Court:</span> <strong>{selected.courtName || '—'}</strong></div>
               <div><span className="text-[#4F6156]">Judge:</span> <strong>{selected.judgeName || '—'}</strong></div>
               <div><span className="text-[#4F6156]">Advocate:</span> <strong>{selected.assignedAdvocate || '—'}</strong></div>
@@ -662,8 +717,8 @@ export const CasesModule: React.FC = () => {
       </div>
 
       {showForm && (
-        <div className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white w-full max-w-2xl border border-[#174A32]/20 p-6 max-h-[92vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-2.5 sm:p-4 overflow-y-auto">
+          <div className="bg-white w-full max-w-2xl border border-[#174A32]/20 p-4 sm:p-6 max-h-[92dvh] overflow-y-auto">
             <h3 className="font-display text-2xl text-[#101411] pb-3 border-b border-[#174A32]/15">
               {form.id ? 'Edit Case File' : 'Create New Case File'}
             </h3>
