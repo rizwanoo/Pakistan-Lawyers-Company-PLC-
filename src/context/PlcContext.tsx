@@ -1,0 +1,1468 @@
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { createAnonymizedDemoRecords, createInitialPlcState } from '../data/defaults';
+import type {
+  AuditLogEntry,
+  BlogPost,
+  BrandMedia,
+  CalendarEvent,
+  CaseRecord,
+  ChamberSettings,
+  ChamberUser,
+  ClientRecord,
+  ContactEnquiry,
+  CourtDirectoryEntry,
+  DailyDiaryNote,
+  ExecutiveMember,
+  FollowUpTask,
+  HearingRecord,
+  JudgeDirectoryEntry,
+  LegalDocumentRecord,
+  LegalService,
+  PlcState,
+  UserRole,
+} from '../types/plc';
+
+const STORAGE_KEY = 'plc_platform_state_v1';
+const SESSION_KEY = 'plc_portal_session_v1';
+
+export interface ActiveSession {
+  userId: string;
+  fullName: string;
+  email: string;
+  role: UserRole;
+  designation: string;
+  loginAt: string;
+  expiresAt: number;
+}
+
+export interface RolePermissions {
+  canManageUsers: boolean;
+  canManageSettings: boolean;
+  canManageExecutives: boolean;
+  canManageServices: boolean;
+  canViewConfidentialNotes: boolean;
+  canViewReports: boolean;
+  canViewAuditLogs: boolean;
+  canUseAiDrafting: boolean;
+  canApproveDocuments: boolean;
+  canDeleteRecords: boolean;
+}
+
+export function getPermissionsForRole(role: UserRole): RolePermissions {
+  switch (role) {
+    case 'owner':
+      return {
+        canManageUsers: true,
+        canManageSettings: true,
+        canManageExecutives: true,
+        canManageServices: true,
+        canViewConfidentialNotes: true,
+        canViewReports: true,
+        canViewAuditLogs: true,
+        canUseAiDrafting: true,
+        canApproveDocuments: true,
+        canDeleteRecords: true,
+      };
+    case 'advocate':
+      return {
+        canManageUsers: false,
+        canManageSettings: false,
+        canManageExecutives: false,
+        canManageServices: false,
+        canViewConfidentialNotes: true,
+        canViewReports: true,
+        canViewAuditLogs: false,
+        canUseAiDrafting: true,
+        canApproveDocuments: true,
+        canDeleteRecords: false,
+      };
+    case 'executive':
+      return {
+        canManageUsers: false,
+        canManageSettings: false,
+        canManageExecutives: false,
+        canManageServices: false,
+        canViewConfidentialNotes: true,
+        canViewReports: true,
+        canViewAuditLogs: false,
+        canUseAiDrafting: true,
+        canApproveDocuments: true,
+        canDeleteRecords: false,
+      };
+    case 'clerk':
+      return {
+        canManageUsers: false,
+        canManageSettings: false,
+        canManageExecutives: false,
+        canManageServices: false,
+        canViewConfidentialNotes: false,
+        canViewReports: false,
+        canViewAuditLogs: false,
+        canUseAiDrafting: false,
+        canApproveDocuments: false,
+        canDeleteRecords: false,
+      };
+  }
+}
+
+export function makeId(prefix: string): string {
+  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
+// AES-GCM Backup Encryption Helpers (Web Crypto)
+async function deriveBackupKey(passphrase: string, salt: Uint8Array): Promise<CryptoKey> {
+  const enc = new TextEncoder();
+  const baseKey = await crypto.subtle.importKey('raw', enc.encode(passphrase), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey(
+    { name: 'PBKDF2', salt: salt as unknown as BufferSource, iterations: 100000, hash: 'SHA-256' },
+    baseKey,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['encrypt', 'decrypt']
+  );
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = '';
+  bytes.forEach((b) => {
+    binary += String.fromCharCode(b);
+  });
+  return btoa(binary);
+}
+
+function base64ToBytes(base64: string): Uint8Array {
+  const binary = atob(base64);
+  const out = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) out[i] = binary.charCodeAt(i);
+  return out;
+}
+
+interface PlcContextValue {
+  state: PlcState;
+  route: string;
+  navigate: (to: string) => void;
+  siteLang: 'en' | 'ur';
+  setSiteLang: (lang: 'en' | 'ur') => void;
+  session: ActiveSession | null;
+  permissions: RolePermissions;
+  aiConfigured: boolean | null;
+  refreshHealth: () => Promise<void>;
+  storageError: string | null;
+
+  // Auth
+  loginWithSession: (session: ActiveSession) => void;
+  logout: (reason?: string) => void;
+  ensureOwnerPasswordConfigured: (fullName: string, email: string, password: string) => Promise<void>;
+  verifyAndSignIn: (email: string, password: string) => Promise<{ ok: boolean; error?: string }>;
+  signInDemoRole: (role: UserRole) => void;
+  addUser: (user: Omit<ChamberUser, 'id' | 'createdAt' | 'passwordHash'>, password: string) => Promise<void>;
+  updateUser: (userId: string, patch: Partial<Pick<ChamberUser, 'fullName' | 'role' | 'designation' | 'active'>>) => void;
+  deleteUser: (userId: string) => void;
+  toggleUserActive: (userId: string) => void;
+
+  // Audit
+  logAction: (action: string, details: string, severity?: AuditLogEntry['severity']) => void;
+
+  // Media & Public Content
+  updateMedia: (patch: Partial<BrandMedia>) => void;
+  addExecutive: (member: Omit<ExecutiveMember, 'id'>) => void;
+  updateExecutive: (id: string, patch: Partial<ExecutiveMember>) => void;
+  deleteExecutive: (id: string) => void;
+  addService: (service: Omit<LegalService, 'id'>) => void;
+  updateService: (id: string, patch: Partial<LegalService>) => void;
+  removeService: (id: string) => void;
+  saveBlog: (blog: Omit<BlogPost, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }) => BlogPost;
+  deleteBlog: (id: string) => void;
+  togglePublishBlog: (id: string) => void;
+  updateSettings: (patch: Partial<ChamberSettings>) => void;
+
+  // Enquiries
+  submitEnquiry: (entry: Omit<ContactEnquiry, 'id' | 'submittedAt' | 'status'>) => void;
+  updateEnquiryStatus: (id: string, status: ContactEnquiry['status']) => void;
+  deleteEnquiry: (id: string) => void;
+
+  // Clients
+  saveClient: (client: Omit<ClientRecord, 'id' | 'lastUpdated'> & { id?: string }) => ClientRecord;
+  toggleArchiveClient: (id: string) => void;
+  deleteClient: (id: string) => void;
+
+  // Cases
+  saveCase: (record: Omit<CaseRecord, 'id' | 'lastUpdated'> & { id?: string }) => CaseRecord;
+  deleteCase: (id: string) => void;
+  addCaseTimelineEntry: (caseId: string, stage: string, note: string) => void;
+  deleteCaseTimelineEntry: (caseId: string, entryId: string) => void;
+
+  // Hearings & Directory
+  saveHearing: (hearing: Omit<HearingRecord, 'id'> & { id?: string }) => void;
+  deleteHearing: (id: string) => void;
+  saveCourt: (entry: Omit<CourtDirectoryEntry, 'id'> & { id?: string }) => void;
+  removeCourt: (id: string) => void;
+  saveJudge: (entry: Omit<JudgeDirectoryEntry, 'id'> & { id?: string }) => void;
+  removeJudge: (id: string) => void;
+
+  // Calendar & Diary
+  saveCalendarEvent: (ev: Omit<CalendarEvent, 'id' | 'createdAt'> & { id?: string }) => void;
+  deleteCalendarEvent: (id: string) => void;
+  saveDiaryNote: (note: Omit<DailyDiaryNote, 'updatedAt' | 'updatedBy'>) => void;
+
+  // Follow-ups
+  saveFollowUp: (task: Omit<FollowUpTask, 'id' | 'createdAt'> & { id?: string }) => void;
+  toggleFollowUpComplete: (id: string) => void;
+  deleteFollowUp: (id: string) => void;
+
+  // Documents
+  saveLegalDocument: (
+    docData: Omit<LegalDocumentRecord, 'id' | 'createdAt' | 'lastModified' | 'versions' | 'versionNumber'> & {
+      id?: string;
+      versionNote?: string;
+      saveAsNewVersion?: boolean;
+    }
+  ) => LegalDocumentRecord;
+  updateDocumentStatus: (id: string, status: LegalDocumentRecord['status']) => void;
+  deleteLegalDocument: (id: string) => void;
+
+  // Demo & Backup
+  loadDemoRecords: () => void;
+  clearPracticeRecords: () => void;
+  exportEncryptedBackup: (passphrase: string) => Promise<void>;
+  restoreEncryptedBackup: (fileText: string, passphrase: string) => Promise<{ ok: boolean; error?: string }>;
+}
+
+const PlcContext = createContext<PlcContextValue | null>(null);
+
+function loadInitialState(): PlcState {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return createInitialPlcState();
+    const parsed = JSON.parse(raw) as Partial<PlcState>;
+    const base = createInitialPlcState();
+    return {
+      ...base,
+      ...parsed,
+      settings: {
+        ...base.settings,
+        ...(parsed.settings ?? {}),
+        officialWhatsapp: parsed.settings?.officialWhatsapp || base.settings.officialWhatsapp,
+        officialPhone: parsed.settings?.officialPhone || base.settings.officialPhone,
+      },
+      media: { ...base.media, ...(parsed.media ?? {}) },
+      blogs: Array.isArray(parsed.blogs) ? parsed.blogs : [],
+      executives: Array.isArray(parsed.executives) && parsed.executives.length > 0 ? parsed.executives : base.executives,
+      services: Array.isArray(parsed.services) ? parsed.services : base.services,
+      auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : base.auditLogs,
+    };
+  } catch {
+    return createInitialPlcState();
+  }
+}
+
+function loadInitialSession(): ActiveSession | null {
+  try {
+    const raw = sessionStorage.getItem(SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as ActiveSession;
+    if (!parsed || typeof parsed.expiresAt !== 'number' || parsed.expiresAt < Date.now()) {
+      sessionStorage.removeItem(SESSION_KEY);
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export const PlcProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [state, setState] = useState<PlcState>(loadInitialState);
+  const [session, setSession] = useState<ActiveSession | null>(loadInitialSession);
+  const [route, setRoute] = useState<string>(() => window.location.pathname || '/');
+  const [siteLang, setSiteLangState] = useState<'en' | 'ur'>(() => {
+    try {
+      return localStorage.getItem('plc_site_lang') === 'ur' ? 'ur' : 'en';
+    } catch {
+      return 'en';
+    }
+  });
+  const [aiConfigured, setAiConfigured] = useState<boolean | null>(null);
+  const [storageError, setStorageError] = useState<string | null>(null);
+
+  const setSiteLang = useCallback((lang: 'en' | 'ur') => {
+    setSiteLangState(lang);
+    try {
+      localStorage.setItem('plc_site_lang', lang);
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  const navigate = useCallback((to: string) => {
+    const clean = to.startsWith('/') ? to : `/${to}`;
+    if (window.location.pathname !== clean) {
+      window.history.pushState({}, '', clean);
+    }
+    setRoute(clean);
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  }, []);
+
+  // Hidden owner shortcut: Ctrl+Shift+L (or Cmd+Shift+L) opens private portal login
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'l') {
+        e.preventDefault();
+        navigate('/plc-portal/login');
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [navigate]);
+
+  useEffect(() => {
+    const onPop = () => setRoute(window.location.pathname || '/');
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+
+  // Persist state to localStorage safely
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      setStorageError(null);
+    } catch {
+      setStorageError(
+        'Local browser storage is nearly full (often caused by large uploaded images). Remove an extra image or export an encrypted backup.'
+      );
+    }
+  }, [state]);
+
+  // Persist session in sessionStorage (cleared when browser tab closes)
+  useEffect(() => {
+    if (session) {
+      sessionStorage.setItem(SESSION_KEY, JSON.stringify(session));
+    } else {
+      sessionStorage.removeItem(SESSION_KEY);
+    }
+  }, [session]);
+
+  // Auto session expiry check
+  useEffect(() => {
+    if (!session) return;
+    const timer = window.setInterval(() => {
+      if (Date.now() > session.expiresAt) {
+        setSession(null);
+        setState((prev) => ({
+          ...prev,
+          auditLogs: [
+            {
+              id: makeId('log'),
+              timestamp: new Date().toISOString(),
+              actor: session.fullName,
+              role: session.role,
+              action: 'Session Expired',
+              details: 'Session automatically terminated after configured inactivity period.',
+              severity: 'warning' as const,
+            },
+            ...prev.auditLogs,
+          ].slice(0, 300),
+        }));
+      }
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, [session]);
+
+  // Server health check for AI availability
+  const refreshHealth = useCallback(async () => {
+    try {
+      const res = await fetch('/api/health');
+      if (res.ok) {
+        const data = await res.json();
+        setAiConfigured(Boolean(data.aiConfigured));
+      } else {
+        setAiConfigured(false);
+      }
+    } catch {
+      setAiConfigured(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    refreshHealth();
+  }, [refreshHealth]);
+
+  const appendLog = useCallback(
+    (
+      prev: PlcState,
+      action: string,
+      details: string,
+      severity: AuditLogEntry['severity'] = 'info',
+      actorOverride?: string,
+      roleOverride?: AuditLogEntry['role']
+    ): AuditLogEntry[] => {
+      const entry: AuditLogEntry = {
+        id: makeId('log'),
+        timestamp: new Date().toISOString(),
+        actor: actorOverride ?? session?.fullName ?? 'Public Visitor',
+        role: roleOverride ?? session?.role ?? 'public',
+        action,
+        details,
+        severity,
+      };
+      return [entry, ...prev.auditLogs].slice(0, 300);
+    },
+    [session]
+  );
+
+  const logAction = useCallback(
+    (action: string, details: string, severity: AuditLogEntry['severity'] = 'info') => {
+      setState((prev) => ({ ...prev, auditLogs: appendLog(prev, action, details, severity) }));
+    },
+    [appendLog]
+  );
+
+  const permissions = useMemo(
+    () => getPermissionsForRole(session?.role ?? 'clerk'),
+    [session?.role]
+  );
+
+  const loginWithSession = useCallback(
+    (nextSession: ActiveSession) => {
+      setSession(nextSession);
+      setState((prev) => ({
+        ...prev,
+        auditLogs: appendLog(
+          prev,
+          'User Login',
+          `Authenticated as ${nextSession.role.toUpperCase()} (${nextSession.email}).`,
+          'security',
+          nextSession.fullName,
+          nextSession.role
+        ),
+      }));
+    },
+    [appendLog]
+  );
+
+  const logout = useCallback(
+    (reason = 'Signed out manually.') => {
+      if (session) {
+        setState((prev) => ({
+          ...prev,
+          auditLogs: appendLog(prev, 'User Logout', reason, 'info', session.fullName, session.role),
+        }));
+      }
+      setSession(null);
+      navigate('/plc-portal/login');
+    },
+    [appendLog, navigate, session]
+  );
+
+  const ensureOwnerPasswordConfigured = useCallback(
+    async (fullName: string, email: string, password: string) => {
+      const res = await fetch('/api/auth/hash-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || 'Could not securely hash password.');
+      }
+      const { hash } = (await res.json()) as { hash: string };
+      const now = new Date().toISOString();
+      const newOwner: ChamberUser = {
+        id: makeId('usr'),
+        fullName: fullName.trim() || 'Advocate Sayed Shafayat',
+        email: email.trim().toLowerCase(),
+        role: 'owner',
+        designation: 'Founder / Owner — Pakistan Lawyers Company',
+        passwordHash: hash,
+        active: true,
+        mfaEnabled: false,
+        createdAt: now,
+        lastLoginAt: now,
+      };
+      setState((prev) => ({
+        ...prev,
+        users: [...prev.users.filter((u) => u.email !== newOwner.email), newOwner],
+        auditLogs: appendLog(prev, 'Owner Account Initialised', `Super Admin account configured for ${newOwner.email}.`, 'security', newOwner.fullName, 'owner'),
+      }));
+      loginWithSession({
+        userId: newOwner.id,
+        fullName: newOwner.fullName,
+        email: newOwner.email,
+        role: 'owner',
+        designation: newOwner.designation,
+        loginAt: now,
+        expiresAt: Date.now() + state.settings.sessionTimeoutMinutes * 60_000,
+      });
+    },
+    [appendLog, loginWithSession, state.settings.sessionTimeoutMinutes]
+  );
+
+  const verifyAndSignIn = useCallback(
+    async (email: string, password: string): Promise<{ ok: boolean; error?: string }> => {
+      const normalized = email.trim().toLowerCase();
+      const user = state.users.find((u) => u.email.toLowerCase() === normalized);
+      if (!user || !user.active) {
+        setState((prev) => ({
+          ...prev,
+          auditLogs: appendLog(prev, 'Access Denied', `Failed login attempt for ${normalized || 'empty email'}.`, 'security', 'Unknown', 'public'),
+        }));
+        return { ok: false, error: 'Account not found or access has been revoked.' };
+      }
+      const res = await fetch('/api/auth/verify-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password, storedHash: user.passwordHash }),
+      });
+      if (!res.ok) return { ok: false, error: 'Unable to verify credentials right now.' };
+      const { valid } = (await res.json()) as { valid: boolean };
+      if (!valid) {
+        setState((prev) => ({
+          ...prev,
+          auditLogs: appendLog(prev, 'Access Denied', `Invalid password attempt for ${normalized}.`, 'security', user.fullName, user.role),
+        }));
+        return { ok: false, error: 'Invalid password. Please try again.' };
+      }
+      const now = new Date().toISOString();
+      setState((prev) => ({
+        ...prev,
+        users: prev.users.map((u) => (u.id === user.id ? { ...u, lastLoginAt: now } : u)),
+      }));
+      loginWithSession({
+        userId: user.id,
+        fullName: user.fullName,
+        email: user.email,
+        role: user.role,
+        designation: user.designation,
+        loginAt: now,
+        expiresAt: Date.now() + state.settings.sessionTimeoutMinutes * 60_000,
+      });
+      return { ok: true };
+    },
+    [appendLog, loginWithSession, state.settings.sessionTimeoutMinutes, state.users]
+  );
+
+  const signInDemoRole = useCallback(
+    (role: UserRole) => {
+      const profiles: Record<UserRole, { name: string; designation: string; email: string }> = {
+        owner: {
+          name: 'Advocate Sayed Shafayat',
+          designation: 'Founder / Owner — Super Admin',
+          email: 'owner@plc.local',
+        },
+        advocate: {
+          name: 'Muhammad Iftikhar Khan',
+          designation: 'Advocate High Court',
+          email: 'advocate@plc.local',
+        },
+        executive: {
+          name: 'Mian Waqar Nazir',
+          designation: 'Executive Member — Advocate High Court',
+          email: 'executive@plc.local',
+        },
+        clerk: {
+          name: 'Chamber Clerk (Demo Session)',
+          designation: 'Clerk / Assistant — Restricted Access',
+          email: 'clerk@plc.local',
+        },
+      };
+      const chosen = profiles[role];
+      loginWithSession({
+        userId: `session-${role}`,
+        fullName: chosen.name,
+        email: chosen.email,
+        role,
+        designation: chosen.designation,
+        loginAt: new Date().toISOString(),
+        expiresAt: Date.now() + state.settings.sessionTimeoutMinutes * 60_000,
+      });
+    },
+    [loginWithSession, state.settings.sessionTimeoutMinutes]
+  );
+
+  const addUser = useCallback(
+    async (userData: Omit<ChamberUser, 'id' | 'createdAt' | 'passwordHash'>, password: string) => {
+      const res = await fetch('/api/auth/hash-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || 'Could not hash password.');
+      }
+      const { hash } = (await res.json()) as { hash: string };
+      const newUser: ChamberUser = {
+        ...userData,
+        email: userData.email.trim().toLowerCase(),
+        id: makeId('usr'),
+        passwordHash: hash,
+        createdAt: new Date().toISOString(),
+      };
+      setState((prev) => ({
+        ...prev,
+        users: [...prev.users, newUser],
+        auditLogs: appendLog(prev, 'User Created', `Added ${newUser.fullName} (${newUser.role}).`, 'security'),
+      }));
+    },
+    [appendLog]
+  );
+
+  const updateUser = useCallback(
+    (userId: string, patch: Partial<Pick<ChamberUser, 'fullName' | 'role' | 'designation' | 'active'>>) => {
+      setState((prev) => ({
+        ...prev,
+        users: prev.users.map((u) => (u.id === userId ? { ...u, ...patch } : u)),
+        auditLogs: appendLog(prev, 'User Updated', `Updated account ${userId}.`, 'security'),
+      }));
+    },
+    [appendLog]
+  );
+
+  const deleteUser = useCallback(
+    (userId: string) => {
+      setState((prev) => {
+        const target = prev.users.find((u) => u.id === userId);
+        const remainingOwners = prev.users.filter((u) => u.role === 'owner' && u.id !== userId && u.active);
+        if (target?.role === 'owner' && remainingOwners.length === 0) return prev;
+        return {
+          ...prev,
+          users: prev.users.filter((u) => u.id !== userId),
+          auditLogs: appendLog(prev, 'User Deleted', `Deleted user account ${target?.email || userId}.`, 'warning'),
+        };
+      });
+    },
+    [appendLog]
+  );
+
+  const toggleUserActive = useCallback(
+    (userId: string) => {
+      setState((prev) => {
+        const target = prev.users.find((u) => u.id === userId);
+        return {
+          ...prev,
+          users: prev.users.map((u) => (u.id === userId ? { ...u, active: !u.active } : u)),
+          auditLogs: appendLog(
+            prev,
+            'Access Updated',
+            `${target?.active ? 'Revoked' : 'Restored'} access for ${target?.fullName || userId}.`,
+            'security'
+          ),
+        };
+      });
+    },
+    [appendLog]
+  );
+
+  const updateMedia = useCallback(
+    (patch: Partial<BrandMedia>) => {
+      setState((prev) => ({
+        ...prev,
+        media: { ...prev.media, ...patch },
+        auditLogs: appendLog(prev, 'Brand Media Updated', `Updated ${Object.keys(patch).join(', ')}.`, 'info'),
+      }));
+    },
+    [appendLog]
+  );
+
+  const addExecutive = useCallback(
+    (member: Omit<ExecutiveMember, 'id'>) => {
+      const next: ExecutiveMember = { ...member, id: makeId('exec') };
+      setState((prev) => ({
+        ...prev,
+        executives: [...prev.executives, next],
+        auditLogs: appendLog(prev, 'Executive Added', `Added ${next.fullName} (${next.designation}).`, 'info'),
+      }));
+    },
+    [appendLog]
+  );
+
+  const updateExecutive = useCallback(
+    (id: string, patch: Partial<ExecutiveMember>) => {
+      setState((prev) => ({
+        ...prev,
+        executives: prev.executives.map((ex) => (ex.id === id ? { ...ex, ...patch } : ex)),
+        auditLogs: appendLog(prev, 'Executive Profile Updated', `Updated profile ID ${id}.`, 'info'),
+      }));
+    },
+    [appendLog]
+  );
+
+  const deleteExecutive = useCallback(
+    (id: string) => {
+      setState((prev) => {
+        const target = prev.executives.find((ex) => ex.id === id);
+        return {
+          ...prev,
+          executives: prev.executives.filter((ex) => ex.id !== id),
+          auditLogs: appendLog(prev, 'Executive Removed', `Removed ${target?.fullName || id}.`, 'warning'),
+        };
+      });
+    },
+    [appendLog]
+  );
+
+  const addService = useCallback(
+    (service: Omit<LegalService, 'id'>) => {
+      const next: LegalService = { ...service, id: makeId('svc') };
+      setState((prev) => ({
+        ...prev,
+        services: [...prev.services, next],
+        auditLogs: appendLog(prev, 'Service Added', `Added practice area: ${next.title} (${next.status}).`),
+      }));
+    },
+    [appendLog]
+  );
+
+  const updateService = useCallback(
+    (id: string, patch: Partial<LegalService>) => {
+      setState((prev) => ({
+        ...prev,
+        services: prev.services.map((s) => (s.id === id ? { ...s, ...patch } : s)),
+        auditLogs: appendLog(prev, 'Service Updated', `Updated practice area ${id}.`),
+      }));
+    },
+    [appendLog]
+  );
+
+  const removeService = useCallback(
+    (id: string) => {
+      setState((prev) => ({
+        ...prev,
+        services: prev.services.filter((s) => s.id !== id),
+        auditLogs: appendLog(prev, 'Service Removed', `Removed practice area ${id}.`, 'warning'),
+      }));
+    },
+    [appendLog]
+  );
+
+  const saveBlog = useCallback(
+    (data: Omit<BlogPost, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }): BlogPost => {
+      const now = new Date().toISOString();
+      let record!: BlogPost;
+      setState((prev) => {
+        const existing = data.id ? prev.blogs.find((b) => b.id === data.id) : undefined;
+        record = {
+          ...data,
+          id: existing?.id ?? makeId('blog'),
+          createdAt: existing?.createdAt ?? now,
+          updatedAt: now,
+        };
+        return {
+          ...prev,
+          blogs: existing
+            ? prev.blogs.map((b) => (b.id === record.id ? record : b))
+            : [record, ...prev.blogs],
+          auditLogs: appendLog(
+            prev,
+            existing ? 'Blog Article Updated' : 'Blog Article Created',
+            `"${record.title}" (${record.published ? 'Published' : 'Draft'}).`
+          ),
+        };
+      });
+      return record;
+    },
+    [appendLog]
+  );
+
+  const deleteBlog = useCallback(
+    (id: string) => {
+      setState((prev) => ({
+        ...prev,
+        blogs: prev.blogs.filter((b) => b.id !== id),
+        auditLogs: appendLog(prev, 'Blog Article Deleted', `Deleted article ${id}.`, 'warning'),
+      }));
+    },
+    [appendLog]
+  );
+
+  const togglePublishBlog = useCallback(
+    (id: string) => {
+      setState((prev) => {
+        const target = prev.blogs.find((b) => b.id === id);
+        const nextPub = !target?.published;
+        return {
+          ...prev,
+          blogs: prev.blogs.map((b) =>
+            b.id === id ? { ...b, published: nextPub, updatedAt: new Date().toISOString() } : b
+          ),
+          auditLogs: appendLog(
+            prev,
+            nextPub ? 'Blog Article Published' : 'Blog Article Unpublished',
+            `"${target?.title || id}" is now ${nextPub ? 'live on /blogs' : 'hidden as draft'}.`
+          ),
+        };
+      });
+    },
+    [appendLog]
+  );
+
+  const updateSettings = useCallback(
+    (patch: Partial<ChamberSettings>) => {
+      setState((prev) => ({
+        ...prev,
+        settings: { ...prev.settings, ...patch },
+        auditLogs: appendLog(prev, 'Settings Updated', `Updated chamber configuration: ${Object.keys(patch).join(', ')}.`, 'info'),
+      }));
+    },
+    [appendLog]
+  );
+
+  const submitEnquiry = useCallback(
+    (entry: Omit<ContactEnquiry, 'id' | 'submittedAt' | 'status'>) => {
+      const full: ContactEnquiry = {
+        ...entry,
+        id: makeId('enq'),
+        submittedAt: new Date().toISOString(),
+        status: 'New',
+      };
+      setState((prev) => ({
+        ...prev,
+        enquiries: [full, ...prev.enquiries],
+        auditLogs: appendLog(prev, 'Consultation Enquiry Received', `New consultation enquiry logged from ${full.fullName} (${full.city}).`, 'info', 'Public Website', 'public'),
+      }));
+    },
+    [appendLog]
+  );
+
+  const updateEnquiryStatus = useCallback(
+    (id: string, status: ContactEnquiry['status']) => {
+      setState((prev) => ({
+        ...prev,
+        enquiries: prev.enquiries.map((e) => (e.id === id ? { ...e, status } : e)),
+        auditLogs: appendLog(prev, 'Enquiry Status Changed', `Enquiry ${id} marked ${status}.`),
+      }));
+    },
+    [appendLog]
+  );
+
+  const deleteEnquiry = useCallback(
+    (id: string) => {
+      setState((prev) => ({
+        ...prev,
+        enquiries: prev.enquiries.filter((e) => e.id !== id),
+        auditLogs: appendLog(prev, 'Enquiry Deleted', `Deleted enquiry ${id}.`, 'warning'),
+      }));
+    },
+    [appendLog]
+  );
+
+  const saveClient = useCallback(
+    (clientData: Omit<ClientRecord, 'id' | 'lastUpdated'> & { id?: string }): ClientRecord => {
+      const now = new Date().toISOString();
+      const record: ClientRecord = {
+        ...clientData,
+        id: clientData.id ?? makeId('cli'),
+        lastUpdated: now,
+      };
+      setState((prev) => {
+        const exists = prev.clients.some((c) => c.id === record.id);
+        return {
+          ...prev,
+          clients: exists ? prev.clients.map((c) => (c.id === record.id ? record : c)) : [record, ...prev.clients],
+          auditLogs: appendLog(
+            prev,
+            exists ? 'Client Record Updated' : 'Client Record Created',
+            `${record.fullName} — Case ${record.caseNumber || 'Unassigned'}.`
+          ),
+        };
+      });
+      return record;
+    },
+    [appendLog]
+  );
+
+  const toggleArchiveClient = useCallback(
+    (id: string) => {
+      setState((prev) => {
+        const target = prev.clients.find((c) => c.id === id);
+        return {
+          ...prev,
+          clients: prev.clients.map((c) =>
+            c.id === id ? { ...c, archived: !c.archived, lastUpdated: new Date().toISOString() } : c
+          ),
+          auditLogs: appendLog(
+            prev,
+            target?.archived ? 'Client Restored' : 'Client Archived',
+            `${target?.fullName || id} archive state updated.`
+          ),
+        };
+      });
+    },
+    [appendLog]
+  );
+
+  const deleteClient = useCallback(
+    (id: string) => {
+      setState((prev) => {
+        const target = prev.clients.find((c) => c.id === id);
+        return {
+          ...prev,
+          clients: prev.clients.filter((c) => c.id !== id),
+          auditLogs: appendLog(prev, 'Client Deleted', `Deleted client ${target?.fullName || id}.`, 'warning'),
+        };
+      });
+    },
+    [appendLog]
+  );
+
+  const saveCase = useCallback(
+    (caseData: Omit<CaseRecord, 'id' | 'lastUpdated'> & { id?: string }): CaseRecord => {
+      const now = new Date().toISOString();
+      const record: CaseRecord = {
+        ...caseData,
+        id: caseData.id ?? makeId('case'),
+        lastUpdated: now,
+      };
+      setState((prev) => {
+        const exists = prev.cases.some((c) => c.id === record.id);
+        const oldStatus = prev.cases.find((c) => c.id === record.id)?.status;
+        const action = !exists
+          ? 'Case Created'
+          : oldStatus !== record.status
+            ? 'Case Status Changed'
+            : 'Case Updated';
+        return {
+          ...prev,
+          cases: exists ? prev.cases.map((c) => (c.id === record.id ? record : c)) : [record, ...prev.cases],
+          auditLogs: appendLog(
+            prev,
+            action,
+            `${record.caseNumber || 'No Case No.'} — ${record.caseTitle} (${record.status}).`
+          ),
+        };
+      });
+      return record;
+    },
+    [appendLog]
+  );
+
+  const deleteCase = useCallback(
+    (id: string) => {
+      setState((prev) => {
+        const target = prev.cases.find((c) => c.id === id);
+        return {
+          ...prev,
+          cases: prev.cases.filter((c) => c.id !== id),
+          auditLogs: appendLog(prev, 'Case Deleted', `Deleted case ${target?.caseTitle || id}.`, 'warning'),
+        };
+      });
+    },
+    [appendLog]
+  );
+
+  const addCaseTimelineEntry = useCallback(
+    (caseId: string, stage: string, note: string) => {
+      setState((prev) => ({
+        ...prev,
+        cases: prev.cases.map((c) =>
+          c.id === caseId
+            ? {
+                ...c,
+                lastUpdated: new Date().toISOString(),
+                timeline: [
+                  ...c.timeline,
+                  {
+                    id: makeId('tl'),
+                    date: new Date().toISOString().slice(0, 10),
+                    stage,
+                    note,
+                    actor: session?.fullName ?? 'Authorised Staff',
+                  },
+                ],
+              }
+            : c
+        ),
+        auditLogs: appendLog(prev, 'Case Timeline Updated', `${stage} added to case ${caseId}.`),
+      }));
+    },
+    [appendLog, session?.fullName]
+  );
+
+  const deleteCaseTimelineEntry = useCallback(
+    (caseId: string, entryId: string) => {
+      setState((prev) => ({
+        ...prev,
+        cases: prev.cases.map((c) =>
+          c.id === caseId
+            ? {
+                ...c,
+                lastUpdated: new Date().toISOString(),
+                timeline: c.timeline.filter((item) => item.id !== entryId),
+              }
+            : c
+        ),
+        auditLogs: appendLog(prev, 'Case Timeline Entry Removed', `Removed timeline entry ${entryId} from case ${caseId}.`, 'warning'),
+      }));
+    },
+    [appendLog]
+  );
+
+  const saveHearing = useCallback(
+    (hearingData: Omit<HearingRecord, 'id'> & { id?: string }) => {
+      const record: HearingRecord = { ...hearingData, id: hearingData.id ?? makeId('hrg') };
+      setState((prev) => {
+        const exists = prev.hearings.some((h) => h.id === record.id);
+        return {
+          ...prev,
+          hearings: exists ? prev.hearings.map((h) => (h.id === record.id ? record : h)) : [record, ...prev.hearings],
+          auditLogs: appendLog(prev, exists ? 'Hearing Updated' : 'Hearing Scheduled', `${record.caseNumber} on ${record.hearingDate} (${record.courtName || 'Court TBD'}).`),
+        };
+      });
+    },
+    [appendLog]
+  );
+
+  const deleteHearing = useCallback(
+    (id: string) => {
+      setState((prev) => ({
+        ...prev,
+        hearings: prev.hearings.filter((h) => h.id !== id),
+        auditLogs: appendLog(prev, 'Hearing Deleted', `Deleted hearing record ${id}.`, 'warning'),
+      }));
+    },
+    [appendLog]
+  );
+
+  const saveCourt = useCallback(
+    (entry: Omit<CourtDirectoryEntry, 'id'> & { id?: string }) => {
+      const record: CourtDirectoryEntry = { ...entry, id: entry.id ?? makeId('crt') };
+      setState((prev) => {
+        const exists = prev.courts.some((c) => c.id === record.id);
+        return {
+          ...prev,
+          courts: exists ? prev.courts.map((c) => (c.id === record.id ? record : c)) : [record, ...prev.courts],
+          auditLogs: appendLog(prev, 'Court Directory Updated', `${record.courtName} (${record.bench || 'General'}).`),
+        };
+      });
+    },
+    [appendLog]
+  );
+
+  const removeCourt = useCallback(
+    (id: string) => {
+      setState((prev) => ({
+        ...prev,
+        courts: prev.courts.filter((c) => c.id !== id),
+        auditLogs: appendLog(prev, 'Court Entry Removed', `Removed court ${id}.`, 'warning'),
+      }));
+    },
+    [appendLog]
+  );
+
+  const saveJudge = useCallback(
+    (entry: Omit<JudgeDirectoryEntry, 'id'> & { id?: string }) => {
+      const record: JudgeDirectoryEntry = { ...entry, id: entry.id ?? makeId('jdg') };
+      setState((prev) => {
+        const exists = prev.judges.some((j) => j.id === record.id);
+        return {
+          ...prev,
+          judges: exists ? prev.judges.map((j) => (j.id === record.id ? record : j)) : [record, ...prev.judges],
+          auditLogs: appendLog(prev, 'Judge Directory Updated', `${record.judgeName} — ${record.courtName}.`),
+        };
+      });
+    },
+    [appendLog]
+  );
+
+  const removeJudge = useCallback(
+    (id: string) => {
+      setState((prev) => ({
+        ...prev,
+        judges: prev.judges.filter((j) => j.id !== id),
+        auditLogs: appendLog(prev, 'Judge Entry Removed', `Removed judge entry ${id}.`, 'warning'),
+      }));
+    },
+    [appendLog]
+  );
+
+  const saveCalendarEvent = useCallback(
+    (evData: Omit<CalendarEvent, 'id' | 'createdAt'> & { id?: string }) => {
+      const now = new Date().toISOString();
+      setState((prev) => {
+        const existing = evData.id ? prev.calendarEvents.find((e) => e.id === evData.id) : undefined;
+        const record: CalendarEvent = {
+          ...evData,
+          id: existing?.id ?? makeId('ev'),
+          createdAt: existing?.createdAt ?? now,
+        };
+        return {
+          ...prev,
+          calendarEvents: existing
+            ? prev.calendarEvents.map((e) => (e.id === record.id ? record : e))
+            : [record, ...prev.calendarEvents],
+          auditLogs: appendLog(prev, existing ? 'Calendar Event Updated' : 'Appointment / Event Scheduled', `${record.eventType}: ${record.title} on ${record.date} ${record.startTime}.`),
+        };
+      });
+    },
+    [appendLog]
+  );
+
+  const deleteCalendarEvent = useCallback(
+    (id: string) => {
+      setState((prev) => ({
+        ...prev,
+        calendarEvents: prev.calendarEvents.filter((e) => e.id !== id),
+        auditLogs: appendLog(prev, 'Calendar Event Removed', `Removed event ${id}.`, 'warning'),
+      }));
+    },
+    [appendLog]
+  );
+
+  const saveDiaryNote = useCallback(
+    (note: Omit<DailyDiaryNote, 'updatedAt' | 'updatedBy'>) => {
+      setState((prev) => ({
+        ...prev,
+        diaryNotes: {
+          ...prev.diaryNotes,
+          [note.date]: {
+            ...note,
+            updatedBy: session?.fullName ?? 'Authorised Staff',
+            updatedAt: new Date().toISOString(),
+          },
+        },
+        auditLogs: appendLog(prev, 'Daily Diary Updated', `Updated daily diary record for ${note.date}.`),
+      }));
+    },
+    [appendLog, session?.fullName]
+  );
+
+  const saveFollowUp = useCallback(
+    (taskData: Omit<FollowUpTask, 'id' | 'createdAt'> & { id?: string }) => {
+      const now = new Date().toISOString();
+      setState((prev) => {
+        const existing = taskData.id ? prev.followUps.find((t) => t.id === taskData.id) : undefined;
+        const record: FollowUpTask = {
+          ...taskData,
+          id: existing?.id ?? makeId('fu'),
+          createdAt: existing?.createdAt ?? now,
+        };
+        return {
+          ...prev,
+          followUps: existing ? prev.followUps.map((t) => (t.id === record.id ? record : t)) : [record, ...prev.followUps],
+          auditLogs: appendLog(prev, existing ? 'Follow-up Updated' : 'Follow-up Created', `${record.title} (Due ${record.dueDate}).`),
+        };
+      });
+    },
+    [appendLog]
+  );
+
+  const toggleFollowUpComplete = useCallback(
+    (id: string) => {
+      setState((prev) => {
+        const target = prev.followUps.find((t) => t.id === id);
+        return {
+          ...prev,
+          followUps: prev.followUps.map((t) => (t.id === id ? { ...t, completed: !t.completed } : t)),
+          auditLogs: appendLog(prev, 'Reminder Completed', `${target?.title || id} marked ${target?.completed ? 'pending' : 'completed'}.`),
+        };
+      });
+    },
+    [appendLog]
+  );
+
+  const deleteFollowUp = useCallback(
+    (id: string) => {
+      setState((prev) => ({
+        ...prev,
+        followUps: prev.followUps.filter((t) => t.id !== id),
+        auditLogs: appendLog(prev, 'Follow-up Deleted', `Deleted follow-up ${id}.`, 'warning'),
+      }));
+    },
+    [appendLog]
+  );
+
+  const saveLegalDocument = useCallback(
+    (
+      docData: Omit<LegalDocumentRecord, 'id' | 'createdAt' | 'lastModified' | 'versions' | 'versionNumber'> & {
+        id?: string;
+        versionNote?: string;
+        saveAsNewVersion?: boolean;
+      }
+    ): LegalDocumentRecord => {
+      const now = new Date().toISOString();
+      const actor = session?.fullName ?? docData.createdBy ?? 'Advocate';
+      let resultDoc!: LegalDocumentRecord;
+
+      setState((prev) => {
+        const existing = docData.id ? prev.documents.find((d) => d.id === docData.id) : undefined;
+        if (!existing) {
+          resultDoc = {
+            id: makeId('doc'),
+            title: docData.title,
+            clientId: docData.clientId,
+            clientName: docData.clientName,
+            caseId: docData.caseId,
+            caseNumber: docData.caseNumber,
+            language: docData.language,
+            documentType: docData.documentType,
+            content: docData.content,
+            status: docData.status,
+            versionNumber: 1,
+            versions: [
+              {
+                version: 1,
+                content: docData.content,
+                savedAt: now,
+                savedBy: actor,
+                note: docData.versionNote || 'Initial draft saved',
+              },
+            ],
+            createdBy: actor,
+            createdAt: now,
+            lastModified: now,
+            aiGenerated: docData.aiGenerated,
+            redactedUsed: docData.redactedUsed,
+          };
+          return {
+            ...prev,
+            documents: [resultDoc, ...prev.documents],
+            auditLogs: appendLog(prev, 'Draft Created', `Saved legal document "${resultDoc.title}" (${resultDoc.language.toUpperCase()} v1).`),
+          };
+        }
+
+        const nextVer = docData.saveAsNewVersion ? existing.versionNumber + 1 : existing.versionNumber;
+        const nextVersions = docData.saveAsNewVersion
+          ? [
+              ...existing.versions,
+              {
+                version: nextVer,
+                content: docData.content,
+                savedAt: now,
+                savedBy: actor,
+                note: docData.versionNote || `Saved as v${nextVer}`,
+              },
+            ]
+          : existing.versions.map((v) =>
+              v.version === existing.versionNumber
+                ? { ...v, content: docData.content, savedAt: now, savedBy: actor }
+                : v
+            );
+
+        resultDoc = {
+          ...existing,
+          title: docData.title,
+          clientId: docData.clientId,
+          clientName: docData.clientName,
+          caseId: docData.caseId,
+          caseNumber: docData.caseNumber,
+          language: docData.language,
+          documentType: docData.documentType,
+          content: docData.content,
+          status: docData.status,
+          versionNumber: nextVer,
+          versions: nextVersions,
+          lastModified: now,
+        };
+
+        return {
+          ...prev,
+          documents: prev.documents.map((d) => (d.id === resultDoc.id ? resultDoc : d)),
+          auditLogs: appendLog(
+            prev,
+            docData.saveAsNewVersion ? 'Draft Version Saved' : 'Draft Updated',
+            `"${resultDoc.title}" saved as v${nextVer}.`
+          ),
+        };
+      });
+
+      return resultDoc;
+    },
+    [appendLog, session?.fullName]
+  );
+
+  const updateDocumentStatus = useCallback(
+    (id: string, status: LegalDocumentRecord['status']) => {
+      setState((prev) => {
+        const target = prev.documents.find((d) => d.id === id);
+        return {
+          ...prev,
+          documents: prev.documents.map((d) =>
+            d.id === id ? { ...d, status, lastModified: new Date().toISOString() } : d
+          ),
+          auditLogs: appendLog(
+            prev,
+            status === 'Approved' ? 'Draft Approved' : 'Document Status Updated',
+            `"${target?.title || id}" marked ${status}.`
+          ),
+        };
+      });
+    },
+    [appendLog]
+  );
+
+  const deleteLegalDocument = useCallback(
+    (id: string) => {
+      setState((prev) => {
+        const target = prev.documents.find((d) => d.id === id);
+        return {
+          ...prev,
+          documents: prev.documents.filter((d) => d.id !== id),
+          auditLogs: appendLog(prev, 'Document Deleted', `Deleted document "${target?.title || id}".`, 'warning'),
+        };
+      });
+    },
+    [appendLog]
+  );
+
+  const loadDemoRecords = useCallback(() => {
+    const demo = createAnonymizedDemoRecords();
+    setState((prev) => ({
+      ...prev,
+      ...demo,
+      auditLogs: appendLog(prev, 'Anonymized Demo Data Loaded', 'Loaded clearly marked anonymized sample entries for local testing.', 'info'),
+    }));
+  }, [appendLog]);
+
+  const clearPracticeRecords = useCallback(() => {
+    setState((prev) => ({
+      ...prev,
+      clients: [],
+      cases: [],
+      hearings: [],
+      calendarEvents: [],
+      diaryNotes: {},
+      courts: [],
+      judges: [],
+      followUps: [],
+      documents: [],
+      isDemoDataLoaded: false,
+      auditLogs: appendLog(prev, 'Practice Records Cleared', 'All local practice records cleared from browser storage.', 'warning'),
+    }));
+  }, [appendLog]);
+
+  const exportEncryptedBackup = useCallback(
+    async (passphrase: string) => {
+      if (passphrase.length < 6) {
+        throw new Error('Choose a backup passphrase of at least 6 characters.');
+      }
+      const enc = new TextEncoder();
+      const salt = crypto.getRandomValues(new Uint8Array(16));
+      const iv = crypto.getRandomValues(new Uint8Array(12));
+      const key = await deriveBackupKey(passphrase, salt);
+      const cipher = await crypto.subtle.encrypt(
+        { name: 'AES-GCM', iv },
+        key,
+        enc.encode(JSON.stringify(state))
+      );
+      const envelope = {
+        format: 'PLC-ENCRYPTED-BACKUP-V1',
+        createdAt: new Date().toISOString(),
+        salt: bytesToBase64(salt),
+        iv: bytesToBase64(iv),
+        ciphertext: bytesToBase64(new Uint8Array(cipher)),
+      };
+      const blob = new Blob([JSON.stringify(envelope, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `plc-backup-${new Date().toISOString().slice(0, 10)}.plcenc.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      logAction('Encrypted Backup Exported', 'AES-GCM encrypted practice backup downloaded.', 'security');
+    },
+    [logAction, state]
+  );
+
+  const restoreEncryptedBackup = useCallback(
+    async (fileText: string, passphrase: string): Promise<{ ok: boolean; error?: string }> => {
+      try {
+        const envelope = JSON.parse(fileText) as {
+          format?: string;
+          salt?: string;
+          iv?: string;
+          ciphertext?: string;
+        };
+        if (envelope.format !== 'PLC-ENCRYPTED-BACKUP-V1' || !envelope.salt || !envelope.iv || !envelope.ciphertext) {
+          return { ok: false, error: 'Selected file is not a valid PLC encrypted backup.' };
+        }
+        const key = await deriveBackupKey(passphrase, base64ToBytes(envelope.salt));
+        const plain = await crypto.subtle.decrypt(
+          { name: 'AES-GCM', iv: base64ToBytes(envelope.iv) as unknown as BufferSource },
+          key,
+          base64ToBytes(envelope.ciphertext) as unknown as BufferSource
+        );
+        const restored = JSON.parse(new TextDecoder().decode(plain)) as PlcState;
+        setState((prev) => ({
+          ...createInitialPlcState(),
+          ...restored,
+          auditLogs: appendLog(prev, 'Encrypted Backup Restored', 'Successfully decrypted and restored PLC workspace snapshot.', 'security'),
+        }));
+        return { ok: true };
+      } catch {
+        return { ok: false, error: 'Decryption failed. Verify your passphrase and backup file.' };
+      }
+    },
+    [appendLog]
+  );
+
+  const value: PlcContextValue = {
+    state,
+    route,
+    navigate,
+    siteLang,
+    setSiteLang,
+    session,
+    permissions,
+    aiConfigured,
+    refreshHealth,
+    storageError,
+    loginWithSession,
+    logout,
+    ensureOwnerPasswordConfigured,
+    verifyAndSignIn,
+    signInDemoRole,
+    addUser,
+    updateUser,
+    deleteUser,
+    toggleUserActive,
+    logAction,
+    updateMedia,
+    addExecutive,
+    updateExecutive,
+    deleteExecutive,
+    addService,
+    updateService,
+    removeService,
+    saveBlog,
+    deleteBlog,
+    togglePublishBlog,
+    updateSettings,
+    submitEnquiry,
+    updateEnquiryStatus,
+    deleteEnquiry,
+    saveClient,
+    toggleArchiveClient,
+    deleteClient,
+    saveCase,
+    deleteCase,
+    addCaseTimelineEntry,
+    deleteCaseTimelineEntry,
+    saveHearing,
+    deleteHearing,
+    saveCourt,
+    removeCourt,
+    saveJudge,
+    removeJudge,
+    saveCalendarEvent,
+    deleteCalendarEvent,
+    saveDiaryNote,
+    saveFollowUp,
+    toggleFollowUpComplete,
+    deleteFollowUp,
+    saveLegalDocument,
+    updateDocumentStatus,
+    deleteLegalDocument,
+    loadDemoRecords,
+    clearPracticeRecords,
+    exportEncryptedBackup,
+    restoreEncryptedBackup,
+  };
+
+  return <PlcContext.Provider value={value}>{children}</PlcContext.Provider>;
+};
+
+export function usePlc(): PlcContextValue {
+  const ctx = useContext(PlcContext);
+  if (!ctx) throw new Error('usePlc must be used within PlcProvider');
+  return ctx;
+}

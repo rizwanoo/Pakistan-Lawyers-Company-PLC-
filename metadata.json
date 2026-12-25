@@ -1,0 +1,6 @@
+{
+  "name": "Pakistan Lawyers Company (PLC)",
+  "description": "Cinematic digital law chamber platform and secure practice management system for Pakistan Lawyers Company (PLC), Sialkot, Pakistan — featuring English and Urdu AI-assisted legal drafting.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
