@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useS
 import { createAnonymizedDemoRecords, createInitialPlcState } from '../data/defaults';
 import type {
   AuditLogEntry,
+  BlogComment,
   BlogPost,
   BrandMedia,
   CalendarEvent,
@@ -24,6 +25,131 @@ import type {
 
 const STORAGE_KEY = 'plc_platform_state_v1';
 const SESSION_KEY = 'plc_portal_session_v1';
+const PBKDF2_ITERATIONS = 100_000;
+
+function bytesToHex(bytes: Uint8Array): string {
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+function hexToBytes(hex: string): Uint8Array<ArrayBuffer> {
+  const clean = hex.trim();
+  const buf = new ArrayBuffer(Math.floor(clean.length / 2));
+  const out = new Uint8Array(buf);
+  for (let i = 0; i < out.length; i++) {
+    out[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16);
+  }
+  return out;
+}
+
+function timingSafeEqualHex(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+async function hashWithWebCrypto(password: string): Promise<string> {
+  if (!globalThis.crypto?.subtle) {
+    throw new Error('Secure cryptography is unavailable in this browser.');
+  }
+  const salt = new Uint8Array(new ArrayBuffer(16));
+  globalThis.crypto.getRandomValues(salt);
+  const keyMaterial = await globalThis.crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(password),
+    'PBKDF2',
+    false,
+    ['deriveBits']
+  );
+  const derived = await globalThis.crypto.subtle.deriveBits(
+    { name: 'PBKDF2', salt, iterations: PBKDF2_ITERATIONS, hash: 'SHA-256' },
+    keyMaterial,
+    256
+  );
+  return `pbkdf2$${PBKDF2_ITERATIONS}$${bytesToHex(salt)}$${bytesToHex(new Uint8Array(derived))}`;
+}
+
+async function verifyWithWebCrypto(password: string, storedHash: string): Promise<boolean> {
+  if (!globalThis.crypto?.subtle) return false;
+  const parts = storedHash.split('$');
+  if (parts.length !== 4 || parts[0] !== 'pbkdf2') return false;
+  const iterations = Number(parts[1]);
+  const saltHex = parts[2];
+  const expectedHex = parts[3];
+  if (!Number.isFinite(iterations) || iterations < 10_000 || !saltHex || !expectedHex) {
+    return false;
+  }
+  try {
+    const salt = hexToBytes(saltHex);
+    const keyMaterial = await globalThis.crypto.subtle.importKey(
+      'raw',
+      new TextEncoder().encode(password),
+      'PBKDF2',
+      false,
+      ['deriveBits']
+    );
+    const derived = await globalThis.crypto.subtle.deriveBits(
+      { name: 'PBKDF2', salt, iterations, hash: 'SHA-256' },
+      keyMaterial,
+      expectedHex.length * 4
+    );
+    return timingSafeEqualHex(bytesToHex(new Uint8Array(derived)), expectedHex);
+  } catch {
+    return false;
+  }
+}
+
+async function hashPasswordSecurely(password: string): Promise<string> {
+  if (password.length < 6 || password.length > 128) {
+    throw new Error('Password must be between 6 and 128 characters.');
+  }
+  try {
+    const res = await fetch('/api/auth/hash-password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password }),
+    });
+    const contentType = res.headers.get('content-type') || '';
+    if (res.ok && contentType.includes('application/json')) {
+      const data = (await res.json()) as { hash?: string };
+      if (data.hash) return data.hash;
+    }
+    if (res.status === 400 && contentType.includes('application/json')) {
+      const err = (await res.json().catch(() => ({}))) as { error?: string };
+      throw new Error(err.error || 'Password must be between 6 and 128 characters.');
+    }
+  } catch (err) {
+    if (err instanceof Error && err.message.includes('between 6 and 128')) {
+      throw err;
+    }
+    // Server temporarily unreachable or running as static build — fall back to Web Crypto PBKDF2
+  }
+  return hashWithWebCrypto(password);
+}
+
+async function verifyPasswordSecurely(password: string, storedHash: string): Promise<{ valid: boolean; error?: string }> {
+  if (storedHash.startsWith('pbkdf2$')) {
+    const valid = await verifyWithWebCrypto(password, storedHash);
+    return { valid };
+  }
+  try {
+    const res = await fetch('/api/auth/verify-password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password, storedHash }),
+    });
+    const contentType = res.headers.get('content-type') || '';
+    if (!res.ok || !contentType.includes('application/json')) {
+      return { valid: false, error: 'Unable to reach the authentication server. Please refresh and try again.' };
+    }
+    const { valid } = (await res.json()) as { valid: boolean };
+    return { valid };
+  } catch {
+    return { valid: false, error: 'Unable to reach the authentication server. Please refresh and try again.' };
+  }
+}
 
 export interface ActiveSession {
   userId: string;
@@ -174,6 +300,10 @@ interface PlcContextValue {
   saveBlog: (blog: Omit<BlogPost, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }) => BlogPost;
   deleteBlog: (id: string) => void;
   togglePublishBlog: (id: string) => void;
+  submitBlogComment: (entry: { blogId: string; blogTitle: string; authorName: string; question: string }) => BlogComment;
+  updateBlogCommentStatus: (id: string, status: BlogComment['status']) => void;
+  replyToBlogComment: (id: string, replyText: string) => void;
+  deleteBlogComment: (id: string) => void;
   updateSettings: (patch: Partial<ChamberSettings>) => void;
 
   // Enquiries
@@ -247,6 +377,7 @@ function loadInitialState(): PlcState {
       },
       media: { ...base.media, ...(parsed.media ?? {}) },
       blogs: Array.isArray(parsed.blogs) ? parsed.blogs : [],
+      blogComments: Array.isArray(parsed.blogComments) ? parsed.blogComments : [],
       executives: Array.isArray(parsed.executives) && parsed.executives.length > 0 ? parsed.executives : base.executives,
       services: Array.isArray(parsed.services) ? parsed.services : base.services,
       auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : base.auditLogs,
@@ -456,16 +587,7 @@ export const PlcProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const ensureOwnerPasswordConfigured = useCallback(
     async (fullName: string, email: string, password: string) => {
-      const res = await fetch('/api/auth/hash-password', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password }),
-      });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(err.error || 'Could not securely hash password.');
-      }
-      const { hash } = (await res.json()) as { hash: string };
+      const hash = await hashPasswordSecurely(password);
       const now = new Date().toISOString();
       const newOwner: ChamberUser = {
         id: makeId('usr'),
@@ -508,13 +630,9 @@ export const PlcProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }));
         return { ok: false, error: 'Account not found or access has been revoked.' };
       }
-      const res = await fetch('/api/auth/verify-password', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password, storedHash: user.passwordHash }),
-      });
-      if (!res.ok) return { ok: false, error: 'Unable to verify credentials right now.' };
-      const { valid } = (await res.json()) as { valid: boolean };
+      const verification = await verifyPasswordSecurely(password, user.passwordHash);
+      if (verification.error) return { ok: false, error: verification.error };
+      const { valid } = verification;
       if (!valid) {
         setState((prev) => ({
           ...prev,
@@ -581,16 +699,7 @@ export const PlcProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const addUser = useCallback(
     async (userData: Omit<ChamberUser, 'id' | 'createdAt' | 'passwordHash'>, password: string) => {
-      const res = await fetch('/api/auth/hash-password', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password }),
-      });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(err.error || 'Could not hash password.');
-      }
-      const { hash } = (await res.json()) as { hash: string };
+      const hash = await hashPasswordSecurely(password);
       const newUser: ChamberUser = {
         ...userData,
         email: userData.email.trim().toLowerCase(),
@@ -769,6 +878,7 @@ export const PlcProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setState((prev) => ({
         ...prev,
         blogs: prev.blogs.filter((b) => b.id !== id),
+        blogComments: prev.blogComments.filter((c) => c.blogId !== id),
         auditLogs: appendLog(prev, 'Blog Article Deleted', `Deleted article ${id}.`, 'warning'),
       }));
     },
@@ -792,6 +902,84 @@ export const PlcProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ),
         };
       });
+    },
+    [appendLog]
+  );
+
+  const submitBlogComment = useCallback(
+    (entry: { blogId: string; blogTitle: string; authorName: string; question: string }): BlogComment => {
+      const sanitize = (str: string, max: number) =>
+        str.replace(/[<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, max);
+      const comment: BlogComment = {
+        id: makeId('cmt'),
+        blogId: entry.blogId,
+        blogTitle: sanitize(entry.blogTitle, 200),
+        authorName: sanitize(entry.authorName, 60) || 'Visitor',
+        question: entry.question.replace(/[<>]/g, '').trim().slice(0, 800),
+        status: 'pending',
+        createdAt: new Date().toISOString(),
+      };
+      setState((prev) => ({
+        ...prev,
+        blogComments: [comment, ...prev.blogComments],
+        auditLogs: [
+          {
+            id: makeId('log'),
+            timestamp: new Date().toISOString(),
+            actor: comment.authorName,
+            role: 'public' as const,
+            action: 'Blog Comment Submitted',
+            details: `Pending moderation on "${comment.blogTitle}".`,
+            severity: 'info' as const,
+          },
+          ...prev.auditLogs,
+        ].slice(0, 300),
+      }));
+      return comment;
+    },
+    []
+  );
+
+  const updateBlogCommentStatus = useCallback(
+    (id: string, status: BlogComment['status']) => {
+      setState((prev) => ({
+        ...prev,
+        blogComments: prev.blogComments.map((c) => (c.id === id ? { ...c, status } : c)),
+        auditLogs: appendLog(prev, 'Blog Comment Moderated', `Comment ${id} marked ${status}.`),
+      }));
+    },
+    [appendLog]
+  );
+
+  const replyToBlogComment = useCallback(
+    (id: string, replyText: string) => {
+      const clean = replyText.replace(/[<>]/g, '').trim().slice(0, 1200);
+      setState((prev) => ({
+        ...prev,
+        blogComments: prev.blogComments.map((c) =>
+          c.id === id
+            ? {
+                ...c,
+                advocateReply: clean || undefined,
+                repliedBy: clean ? session?.fullName ?? 'PLC Advocate' : undefined,
+                repliedAt: clean ? new Date().toISOString() : undefined,
+                status: clean ? 'approved' : c.status,
+              }
+            : c
+        ),
+        auditLogs: appendLog(prev, 'Blog Comment Replied', `Advocate reply saved for comment ${id}.`),
+      }));
+    },
+    [appendLog, session?.fullName]
+  );
+
+  const deleteBlogComment = useCallback(
+    (id: string) => {
+      setState((prev) => ({
+        ...prev,
+        blogComments: prev.blogComments.filter((c) => c.id !== id),
+        auditLogs: appendLog(prev, 'Blog Comment Deleted', `Deleted comment ${id}.`, 'warning'),
+      }));
     },
     [appendLog]
   );
@@ -1426,6 +1614,10 @@ export const PlcProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     saveBlog,
     deleteBlog,
     togglePublishBlog,
+    submitBlogComment,
+    updateBlogCommentStatus,
+    replyToBlogComment,
+    deleteBlogComment,
     updateSettings,
     submitEnquiry,
     updateEnquiryStatus,

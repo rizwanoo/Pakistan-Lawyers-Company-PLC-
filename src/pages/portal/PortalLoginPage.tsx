@@ -29,8 +29,8 @@ export const PortalLoginPage: React.FC = () => {
       setError('Enter a valid email address for the Owner / Super Admin account.');
       return;
     }
-    if (password.length < 6) {
-      setError('Password must be at least 6 characters.');
+    if (password.length < 6 || password.length > 128) {
+      setError('Password must be between 6 and 128 characters.');
       return;
     }
     setBusy(true);
@@ -132,7 +132,7 @@ export const PortalLoginPage: React.FC = () => {
           </h2>
           <p className="mt-1.5 text-xs text-[#4F6156]">
             {mode === 'setup'
-              ? 'Create the local Owner / Super Admin credentials using server-side scrypt hashing.'
+              ? 'Choose any email address and password (6+ characters) to create your Owner / Super Admin login.'
               : 'Enter your authorised chamber email and password.'}
           </p>
 

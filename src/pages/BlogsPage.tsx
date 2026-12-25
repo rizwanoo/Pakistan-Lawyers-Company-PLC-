@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { ArrowLeft, ArrowRight, BookOpen, Calendar, Search, Share2, Star, User } from 'lucide-react';
+import { ArticleEngagement } from '../components/ArticleEngagement';
 import { MediaImage } from '../components/MediaImage';
 import { PlcLogo } from '../components/PlcLogo';
 import { PublicLayout } from '../components/PublicLayout';
@@ -162,6 +163,8 @@ export const BlogsPage: React.FC = () => {
                 <ArrowRight className={`w-3.5 h-3.5 ${isUr ? 'rotate-180' : ''}`} />
               </button>
             </div>
+
+            <ArticleEngagement post={activePost} />
           </div>
         </article>
       </PublicLayout>

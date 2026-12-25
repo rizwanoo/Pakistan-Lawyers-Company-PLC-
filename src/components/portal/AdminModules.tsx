@@ -6,6 +6,7 @@ import {
   Eye,
   EyeOff,
   Lock,
+  MessageSquare,
   Newspaper,
   Pencil,
   Plus,
@@ -23,6 +24,7 @@ import { exportLegalDocx, printLegalDocument } from '../../lib/exportDocument';
 import type { BlogPost, HearingRecord, LegalDocumentRecord, UserRole } from '../../types/plc';
 import { MediaImage } from '../MediaImage';
 import { PlcLogo } from '../PlcLogo';
+import { BlogCommentsAdmin } from './BlogCommentsAdmin';
 
 function compressImageToDataUrl(file: File, maxDim = 900, quality = 0.82): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -1188,6 +1190,7 @@ const BLOG_CATEGORIES = [
 
 export const BlogsAdminModule: React.FC = () => {
   const { state, saveBlog, deleteBlog, togglePublishBlog, navigate } = usePlc();
+  const [sectionTab, setSectionTab] = useState<'articles' | 'comments'>('articles');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [title, setTitle] = useState('');
   const [titleUr, setTitleUr] = useState('');
@@ -1395,26 +1398,65 @@ export const BlogsAdminModule: React.FC = () => {
   return (
     <div className="space-y-6">
       {/* Header Banner */}
-      <div className="bg-[#064D2C] text-white p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="flex items-start gap-3">
-          <Newspaper className="w-6 h-6 text-[#00E52B] shrink-0 mt-0.5" />
-          <div>
-            <h2 className="font-display text-2xl sm:text-3xl leading-tight">
-              Blogs, Articles &amp; Chamber News CMS
-            </h2>
-            <p className="text-xs text-[#EDF4EF]/85 mt-1">
-              Create, preview, edit, duplicate, publish, or delete bilingual English &amp; Urdu legal posts. Published articles sync immediately to the public /blogs page.
-            </p>
+      <div className="bg-[#064D2C] text-white p-5 sm:p-6 flex flex-col gap-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <Newspaper className="w-6 h-6 text-[#00E52B] shrink-0 mt-0.5" />
+            <div>
+              <h2 className="font-display text-2xl sm:text-3xl leading-tight">
+                Blogs, Articles &amp; Chamber News CMS
+              </h2>
+              <p className="text-xs text-[#EDF4EF]/85 mt-1">
+                Create, preview, edit, duplicate, publish, or delete bilingual English &amp; Urdu legal posts and moderate reader Q&amp;A comments.
+              </p>
+            </div>
           </div>
+          <button
+            type="button"
+            onClick={() => navigate('/blogs')}
+            className="px-4 py-2.5 bg-[#C5A56A] text-[#101411] text-xs font-extrabold hover:bg-[#d8b97e] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+          >
+            View Live /blogs Page
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={() => navigate('/blogs')}
-          className="px-4 py-2.5 bg-[#C5A56A] text-[#101411] text-xs font-extrabold hover:bg-[#d8b97e] transition-colors cursor-pointer whitespace-nowrap shrink-0"
-        >
-          View Live /blogs Page
-        </button>
+
+        <div className="flex flex-wrap gap-2 pt-3 border-t border-white/15">
+          <button
+            type="button"
+            onClick={() => setSectionTab('articles')}
+            className={`inline-flex items-center gap-2 px-4 py-2 text-xs font-bold cursor-pointer transition-colors ${
+              sectionTab === 'articles'
+                ? 'bg-white text-[#064D2C]'
+                : 'bg-white/10 text-white hover:bg-white/20'
+            }`}
+          >
+            <Newspaper className="w-4 h-4" />
+            Articles &amp; News ({totalCount})
+          </button>
+          <button
+            type="button"
+            onClick={() => setSectionTab('comments')}
+            className={`inline-flex items-center gap-2 px-4 py-2 text-xs font-bold cursor-pointer transition-colors ${
+              sectionTab === 'comments'
+                ? 'bg-white text-[#064D2C]'
+                : 'bg-white/10 text-white hover:bg-white/20'
+            }`}
+          >
+            <MessageSquare className="w-4 h-4" />
+            Comments &amp; Q&amp;A ({state.blogComments.length})
+            {state.blogComments.filter((c) => c.status === 'pending').length > 0 && (
+              <span className="px-1.5 py-0.5 bg-amber-400 text-[#101411] text-[10px] font-extrabold tabular-nums">
+                {state.blogComments.filter((c) => c.status === 'pending').length} Pending
+              </span>
+            )}
+          </button>
+        </div>
       </div>
+
+      {sectionTab === 'comments' ? (
+        <BlogCommentsAdmin />
+      ) : (
+        <>
 
       {/* Live Stats Strip */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3 tabular-nums">
@@ -1936,6 +1978,8 @@ export const BlogsAdminModule: React.FC = () => {
             </div>
           </div>
         </div>
+      )}
+        </>
       )}
     </div>
   );

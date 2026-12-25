@@ -194,6 +194,7 @@ export function createInitialPlcState(): PlcState {
     executives: DEFAULT_EXECUTIVES,
     services: DEFAULT_SERVICES,
     blogs: [],
+    blogComments: [],
     clients: [],
     cases: [],
     hearings: [],

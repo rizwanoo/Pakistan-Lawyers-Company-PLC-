@@ -313,11 +313,25 @@ export interface BlogPost {
   updatedAt: string;
 }
 
+export interface BlogComment {
+  id: string;
+  blogId: string;
+  blogTitle: string;
+  authorName: string;
+  question: string;
+  status: 'pending' | 'approved' | 'hidden';
+  advocateReply?: string;
+  repliedBy?: string;
+  repliedAt?: string;
+  createdAt: string;
+}
+
 export interface PlcState {
   users: ChamberUser[];
   executives: ExecutiveMember[];
   services: LegalService[];
   blogs: BlogPost[];
+  blogComments: BlogComment[];
   clients: ClientRecord[];
   cases: CaseRecord[];
   hearings: HearingRecord[];

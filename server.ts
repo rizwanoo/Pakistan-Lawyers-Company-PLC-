@@ -532,6 +532,35 @@ HOW TO RESPOND EXPERTLY AS PLC'S SENIOR LEGAL COUNSEL:
   }
 });
 
+// Inject absolute HTTPS OpenGraph/Twitter/JSON-LD/canonical URLs for WhatsApp & social crawlers
+function injectSeoMeta(html: string, req: Request): string {
+  const envAppUrl = (process.env.APP_URL || '').replace(/\/$/, '');
+  const forwardedProto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https')
+    .split(',')[0]
+    .trim();
+  const forwardedHost = String(req.headers['x-forwarded-host'] || req.get('host') || '')
+    .split(',')[0]
+    .trim();
+  const reqOrigin = forwardedHost ? `${forwardedProto}://${forwardedHost}` : '';
+  const isEnvLocal = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(envAppUrl);
+  const baseUrl = (!isEnvLocal && envAppUrl) || reqOrigin || envAppUrl;
+  if (!baseUrl) return html;
+
+  const cleanPath = req.path === '/' ? '' : req.path;
+  const pageUrl = `${baseUrl}${cleanPath}`;
+  const ogImgUrl = `${baseUrl}/og-plc-logo.jpg?v=3`;
+  const iconUrl = `${baseUrl}/plc-icon.jpg?v=3`;
+  return html
+    .replaceAll('content="/og-plc-logo.jpg?v=3"', `content="${ogImgUrl}"`)
+    .replaceAll('content="/og-plc-logo.jpg?v=2"', `content="${ogImgUrl}"`)
+    .replaceAll('content="/og-plc-logo.jpg"', `content="${ogImgUrl}"`)
+    .replaceAll('href="/og-plc-logo.jpg?v=3"', `href="${ogImgUrl}"`)
+    .replaceAll('property="og:url" content="/"', `property="og:url" content="${pageUrl}"`)
+    .replaceAll('"image": "/og-plc-logo.jpg"', `"image": "${ogImgUrl}"`)
+    .replaceAll('"logo": "/plc-icon.jpg"', `"logo": "${iconUrl}"`)
+    .replace('</head>', `    <link rel="canonical" href="${pageUrl}" />\n  </head>`);
+}
+
 // Mount Vite middleware in dev, or static dist in production
 async function start() {
   const publicDir = path.resolve(__dirname, 'public');
@@ -543,9 +572,20 @@ async function start() {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
-      appType: 'spa',
+      appType: 'custom',
     });
     app.use(vite.middlewares);
+    app.get('*', async (req: Request, res: Response, next: NextFunction) => {
+      if (req.path.startsWith('/api') || path.extname(req.path)) return next();
+      try {
+        const indexPath = path.resolve(__dirname, 'index.html');
+        const template = fs.readFileSync(indexPath, 'utf-8');
+        const transformed = await vite.transformIndexHtml(req.originalUrl, template);
+        res.status(200).type('html').send(injectSeoMeta(transformed, req));
+      } catch (err) {
+        next(err);
+      }
+    });
   } else {
     const distDir = path.resolve(__dirname, 'dist');
     if (fs.existsSync(distDir)) {
@@ -557,30 +597,8 @@ async function start() {
           res.status(404).send('Not found');
           return;
         }
-        const envAppUrl = (process.env.APP_URL || '').replace(/\/$/, '');
-        const forwardedProto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https')
-          .split(',')[0]
-          .trim();
-        const forwardedHost = String(req.headers['x-forwarded-host'] || req.get('host') || '')
-          .split(',')[0]
-          .trim();
-        const reqOrigin = forwardedHost ? `${forwardedProto}://${forwardedHost}` : '';
-        const baseUrl = envAppUrl || reqOrigin;
-        let html = fs.readFileSync(indexPath, 'utf-8');
-        if (baseUrl) {
-          const cleanPath = req.path === '/' ? '' : req.path;
-          const pageUrl = `${baseUrl}${cleanPath}`;
-          const ogImgUrl = `${baseUrl}/og-plc-logo.jpg?v=2`;
-          const iconUrl = `${baseUrl}/plc-icon.jpg`;
-          html = html
-            .replaceAll('content="/og-plc-logo.jpg?v=2"', `content="${ogImgUrl}"`)
-            .replaceAll('content="/og-plc-logo.jpg"', `content="${ogImgUrl}"`)
-            .replaceAll('property="og:url" content="/"', `property="og:url" content="${pageUrl}"`)
-            .replaceAll('"image": "/og-plc-logo.jpg"', `"image": "${ogImgUrl}"`)
-            .replaceAll('"logo": "/plc-icon.jpg"', `"logo": "${iconUrl}"`)
-            .replace('</head>', `    <link rel="canonical" href="${pageUrl}" />\n  </head>`);
-        }
-        res.type('html').send(html);
+        const html = fs.readFileSync(indexPath, 'utf-8');
+        res.type('html').send(injectSeoMeta(html, req));
       });
     }
   }
