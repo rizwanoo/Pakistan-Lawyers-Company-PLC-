@@ -284,3 +284,86 @@ export async function syncAllLocalPublicAssetsToCloud(
 
   return { mediaCount, execCount, blogCount };
 }
+
+export interface AuthorizedAdminEmailEntry {
+  email: string;
+  label: string;
+}
+
+const EMAIL_ID_REGEX = /^[a-z0-9._%+\-]+@[a-z0-9.\-]+\.[a-z]{2,}$/;
+
+export function normalizeAdminEmail(raw: string): string {
+  return raw.trim().toLowerCase();
+}
+
+export function isValidAdminEmail(email: string): boolean {
+  return email.length >= 5 && email.length <= 200 && EMAIL_ID_REGEX.test(email);
+}
+
+export async function isEmailAuthorizedInCloud(rawEmail: string): Promise<boolean> {
+  const email = normalizeAdminEmail(rawEmail);
+  if (!isValidAdminEmail(email)) return false;
+  try {
+    const snap = await getDoc(doc(db, 'adminEmails', email));
+    return snap.exists();
+  } catch {
+    return false;
+  }
+}
+
+export async function listAuthorizedAdminEmails(): Promise<AuthorizedAdminEmailEntry[]> {
+  try {
+    const snap = await getDocs(query(collection(db, 'adminEmails'), limit(50)));
+    const items: AuthorizedAdminEmailEntry[] = [];
+    snap.forEach((d) => {
+      const data = d.data();
+      const email = normalizeAdminEmail(String(data.email || d.id));
+      if (email) {
+        items.push({
+          email,
+          label: String(data.label || 'Authorized Admin'),
+        });
+      }
+    });
+    items.sort((a, b) => a.email.localeCompare(b.email));
+    return items;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'adminEmails');
+  }
+}
+
+export async function addAuthorizedAdminEmail(
+  rawEmail: string,
+  label: string,
+  uid: string
+): Promise<AuthorizedAdminEmailEntry> {
+  const email = normalizeAdminEmail(rawEmail);
+  if (!isValidAdminEmail(email)) {
+    throw new Error('Please enter a valid Google email address (e.g., client@gmail.com).');
+  }
+  const cleanLabel = (label.trim() || 'Client Admin').slice(0, 120);
+  const path = `adminEmails/${email}`;
+  try {
+    await setDoc(doc(db, 'adminEmails', email), {
+      email,
+      label: cleanLabel,
+      addedBy: uid,
+      createdAt: serverTimestamp(),
+    });
+    return { email, label: cleanLabel };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function removeAuthorizedAdminEmail(rawEmail: string): Promise<void> {
+  const email = normalizeAdminEmail(rawEmail);
+  if (!isValidAdminEmail(email)) return;
+  const path = `adminEmails/${email}`;
+  try {
+    await deleteDoc(doc(db, 'adminEmails', email));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+

@@ -33,30 +33,32 @@ const RouterView: React.FC = () => {
     }
   }, [route]);
 
+  const normalizedRoute = route.length > 1 ? route.replace(/\/+$/, '') : route;
+
   useEffect(() => {
-    if ((route === '/plc-portal' || route === '/plc-portal/') && !session) {
+    if (normalizedRoute === '/plc-portal' && !session) {
       navigate('/plc-portal/login');
     } else if (
-      (route === '/plc-portal/dashboard' || route === '/plc-portal/ai-drafting') &&
+      (normalizedRoute === '/plc-portal/dashboard' || normalizedRoute === '/plc-portal/ai-drafting') &&
       !session
     ) {
       navigate('/plc-portal/login');
     }
-  }, [navigate, route, session]);
+  }, [navigate, normalizedRoute, session]);
 
-  if (route === '/plc-portal/login') return <PortalLoginPage />;
-  if (route === '/plc-portal/ai-drafting') {
+  if (normalizedRoute === '/plc-portal/login') return <PortalLoginPage />;
+  if (normalizedRoute === '/plc-portal/ai-drafting') {
     return session ? <PortalDashboard initialTab="ai-drafting" /> : <PortalLoginPage />;
   }
-  if (route === '/plc-portal/dashboard' || route === '/plc-portal' || route === '/plc-portal/') {
+  if (normalizedRoute === '/plc-portal/dashboard' || normalizedRoute === '/plc-portal') {
     return session ? <PortalDashboard initialTab="overview" /> : <PortalLoginPage />;
   }
 
-  if (route === '/about') return <AboutPage />;
-  if (route === '/services') return <ServicesPage />;
-  if (route === '/executive-members') return <ExecutiveMembersPage />;
-  if (route === '/blogs') return <BlogsPage />;
-  if (route === '/contact') return <ContactPage />;
+  if (normalizedRoute === '/about') return <AboutPage />;
+  if (normalizedRoute === '/services') return <ServicesPage />;
+  if (normalizedRoute === '/executive-members') return <ExecutiveMembersPage />;
+  if (normalizedRoute === '/blogs') return <BlogsPage />;
+  if (normalizedRoute === '/contact') return <ContactPage />;
 
   return <HomePage />;
 };

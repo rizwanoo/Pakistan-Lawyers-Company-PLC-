@@ -27,6 +27,13 @@ service cloud.firestore {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function isValidEmailId(email) {
+      return email is string
+        && email.size() >= 5
+        && email.size() <= 200
+        && email.matches('^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$');
+    }
+
     function isOwnerUid(uid) {
       return isSignedIn() && request.auth.uid == uid;
     }
@@ -34,7 +41,9 @@ service cloud.firestore {
     function isAdmin() {
       return isVerifiedUser() && (
         request.auth.token.email == 'awanruwu5678@gmail.com' ||
-        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        (request.auth.token.email is string &&
+          exists(/databases/$(database)/documents/adminEmails/$(request.auth.token.email.lower())))
       );
     }
 
@@ -63,6 +72,15 @@ service cloud.firestore {
         && isValidId(data.uid)
         && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
         && data.role in ['owner', 'admin']
+        && data.createdAt == request.time;
+    }
+
+    function isValidAuthorizedAdminEmail(data) {
+      return data.keys().hasAll(['email', 'label', 'addedBy', 'createdAt'])
+        && data.keys().hasOnly(['email', 'label', 'addedBy', 'createdAt'])
+        && isValidEmailId(data.email)
+        && data.label is string && data.label.size() <= 120
+        && data.addedBy == request.auth.uid
         && data.createdAt == request.time;
     }
 
@@ -148,6 +166,25 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'role']);
       allow delete: if isAdmin() && isValidId(uid);
+    }
+
+    // Authorized Google email allowlist for client handover (no public listing or self-writes)
+    match /adminEmails/{email} {
+      allow get: if isValidEmailId(email) && isVerifiedUser() && (
+        (request.auth.token.email is string && request.auth.token.email.lower() == email) ||
+        isAdmin()
+      );
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidEmailId(email)
+        && isValidAuthorizedAdminEmail(incoming())
+        && incoming().email == email;
+      allow update: if isAdmin()
+        && isValidEmailId(email)
+        && isValidAuthorizedAdminEmail(incoming())
+        && incoming().email == existing().email
+        && incoming().diff(existing()).affectedKeys().hasOnly(['label', 'addedBy', 'createdAt']);
+      allow delete: if isAdmin() && isValidEmailId(email);
     }
 
     // Public brand logo & authentic photographs (world-readable, admin-only writes)

@@ -3,16 +3,21 @@ import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebas
 import { doc, getDoc } from 'firebase/firestore';
 import { createAnonymizedDemoRecords, createInitialPlcState } from '../data/defaults';
 import {
+  addAuthorizedAdminEmail,
   BRAND_MEDIA_KEYS,
   deletePublicBlogFromCloud,
   deletePublicExecutiveFromCloud,
   deletePublicMediaFromCloud,
   fetchPublicCloudSnapshot,
+  isEmailAuthorizedInCloud,
+  listAuthorizedAdminEmails,
+  removeAuthorizedAdminEmail,
   savePublicBlogToCloud,
   savePublicExecutiveToCloud,
   savePublicMediaToCloud,
   savePublicSettingsToCloud,
   syncAllLocalPublicAssetsToCloud,
+  type AuthorizedAdminEmailEntry,
 } from '../lib/cloudSync';
 import { auth, CLOUD_OWNER_EMAIL, db, googleProvider } from '../lib/firebase';
 import type {
@@ -296,11 +301,16 @@ interface PlcContextValue {
   isCloudAdmin: boolean;
   cloudSyncing: boolean;
   cloudError: string | null;
+  cloudErrorCode: string | null;
   cloudNotice: string | null;
+  authorizedAdminEmails: AuthorizedAdminEmailEntry[];
   clearCloudMessages: () => void;
   signInCloudAdmin: () => Promise<void>;
   signOutCloudAdmin: () => Promise<void>;
   syncLocalAssetsToCloud: () => Promise<{ mediaCount: number; execCount: number; blogCount: number } | null>;
+  refreshAuthorizedAdminEmails: () => Promise<void>;
+  grantCloudAdminEmail: (email: string, label: string) => Promise<boolean>;
+  revokeCloudAdminEmail: (email: string) => Promise<boolean>;
 
   // Auth
   loginWithSession: (session: ActiveSession) => void;
@@ -447,7 +457,9 @@ export const PlcProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [isCloudAdmin, setIsCloudAdmin] = useState(false);
   const [cloudSyncing, setCloudSyncing] = useState(false);
   const [cloudError, setCloudError] = useState<string | null>(null);
+  const [cloudErrorCode, setCloudErrorCode] = useState<string | null>(null);
   const [cloudNotice, setCloudNotice] = useState<string | null>(null);
+  const [authorizedAdminEmails, setAuthorizedAdminEmails] = useState<AuthorizedAdminEmailEntry[]>([]);
 
   const stateRef = useRef<PlcState>(state);
   const cloudUserRef = useRef<User | null>(cloudUser);
@@ -478,8 +490,32 @@ export const PlcProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const clearCloudMessages = useCallback(() => {
     setCloudError(null);
+    setCloudErrorCode(null);
     setCloudNotice(null);
   }, []);
+
+  const checkIsCloudAdmin = useCallback(async (user: User): Promise<boolean> => {
+    if (!user.emailVerified) return false;
+    const email = user.email?.toLowerCase() || '';
+    if (email === CLOUD_OWNER_EMAIL.toLowerCase()) return true;
+    if (email && (await isEmailAuthorizedInCloud(email))) return true;
+    try {
+      const snap = await getDoc(doc(db, 'admins', user.uid));
+      return snap.exists();
+    } catch {
+      return false;
+    }
+  }, []);
+
+  const refreshAuthorizedAdminEmails = useCallback(async () => {
+    if (!cloudUserRef.current || !isCloudAdminRef.current) return;
+    try {
+      const list = await listAuthorizedAdminEmails();
+      setAuthorizedAdminEmails(list);
+    } catch (err) {
+      setCloudError(formatCloudError(err));
+    }
+  }, [formatCloudError]);
 
   const runCloudWrite = useCallback(
     (task: (uid: string) => Promise<void>, successMessage?: string) => {
@@ -487,6 +523,7 @@ export const PlcProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (!user || !isCloudAdminRef.current) return;
       setCloudSyncing(true);
       setCloudError(null);
+      setCloudErrorCode(null);
       task(user.uid)
         .then(() => {
           if (successMessage) setCloudNotice(successMessage);
@@ -507,31 +544,27 @@ export const PlcProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setCloudUser(user);
       if (!user) {
         setIsCloudAdmin(false);
+        setAuthorizedAdminEmails([]);
         setCloudAuthReady(true);
         return;
       }
-      const isPrimaryOwner =
-        Boolean(user.emailVerified) &&
-        user.email?.toLowerCase() === CLOUD_OWNER_EMAIL.toLowerCase();
-      if (isPrimaryOwner) {
-        setIsCloudAdmin(true);
-        setCloudAuthReady(true);
-        return;
-      }
-      if (user.emailVerified) {
-        try {
-          const snap = await getDoc(doc(db, 'admins', user.uid));
-          setIsCloudAdmin(snap.exists());
-        } catch {
-          setIsCloudAdmin(false);
-        }
+      const allowed = await checkIsCloudAdmin(user);
+      setIsCloudAdmin(allowed);
+      isCloudAdminRef.current = allowed;
+      cloudUserRef.current = user;
+      if (allowed) {
+        listAuthorizedAdminEmails()
+          .then(setAuthorizedAdminEmails)
+          .catch(() => {
+            // keep list empty on transient read failure
+          });
       } else {
-        setIsCloudAdmin(false);
+        setAuthorizedAdminEmails([]);
       }
       setCloudAuthReady(true);
     });
     return () => unsub();
-  }, []);
+  }, [checkIsCloudAdmin]);
 
   // Load permanent public cloud media, executives, and published blogs once on mount
   useEffect(() => {
@@ -613,24 +646,38 @@ export const PlcProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const signInCloudAdmin = useCallback(async () => {
     setCloudError(null);
+    setCloudErrorCode(null);
     setCloudNotice(null);
     setCloudSyncing(true);
     try {
       const cred = await signInWithPopup(auth, googleProvider);
       const user = cred.user;
-      const isOwner =
-        Boolean(user.emailVerified) &&
-        user.email?.toLowerCase() === CLOUD_OWNER_EMAIL.toLowerCase();
-      if (isOwner) {
+      const allowed = await checkIsCloudAdmin(user);
+      if (allowed) {
         setIsCloudAdmin(true);
+        isCloudAdminRef.current = true;
+        cloudUserRef.current = user;
         setCloudNotice('Google Cloud Sync connected. All new uploads save permanently for every visitor.');
+        listAuthorizedAdminEmails()
+          .then(setAuthorizedAdminEmails)
+          .catch(() => {
+            // ignore transient failure
+          });
       } else {
         setIsCloudAdmin(false);
-        setCloudError(`Please sign in with the authorized owner account (${CLOUD_OWNER_EMAIL}).`);
+        setCloudError(
+          `This Google account (${user.email || 'unknown'}) is not authorized yet. Sign in with ${CLOUD_OWNER_EMAIL} or ask the current admin to add this email under Client Handover.`
+        );
       }
     } catch (err) {
-      const code = (err as { code?: string })?.code;
-      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+      const code = (err as { code?: string })?.code || '';
+      setCloudErrorCode(code || null);
+      if (code === 'auth/unauthorized-domain') {
+        const host = typeof window !== 'undefined' ? window.location.hostname : '';
+        setCloudError(
+          `Domain not authorized in Firebase Console yet: ${host || 'current domain'}. Add it under Authentication → Settings → Authorized domains, then click Connect again.`
+        );
+      } else if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
         setCloudError('Google sign-in popup was closed before completing.');
       } else {
         setCloudError(formatCloudError(err));
@@ -638,18 +685,72 @@ export const PlcProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } finally {
       setCloudSyncing(false);
     }
-  }, [formatCloudError]);
+  }, [checkIsCloudAdmin, formatCloudError]);
 
   const signOutCloudAdmin = useCallback(async () => {
     setCloudError(null);
+    setCloudErrorCode(null);
     setCloudNotice(null);
     try {
       await signOut(auth);
       setIsCloudAdmin(false);
+      setAuthorizedAdminEmails([]);
     } catch (err) {
       setCloudError(formatCloudError(err));
     }
   }, [formatCloudError]);
+
+  const grantCloudAdminEmail = useCallback(
+    async (email: string, label: string): Promise<boolean> => {
+      const user = cloudUserRef.current;
+      if (!user || !isCloudAdminRef.current) {
+        setCloudError('Connect as an authorized Cloud Admin first.');
+        return false;
+      }
+      setCloudSyncing(true);
+      setCloudError(null);
+      setCloudNotice(null);
+      try {
+        const entry = await addAuthorizedAdminEmail(email, label, user.uid);
+        setAuthorizedAdminEmails((prev) => {
+          const filtered = prev.filter((item) => item.email !== entry.email);
+          return [...filtered, entry].sort((a, b) => a.email.localeCompare(b.email));
+        });
+        setCloudNotice(
+          `Handover access granted to ${entry.email}. They can now click "Connect Google Cloud Sync" with their own Google account.`
+        );
+        return true;
+      } catch (err) {
+        setCloudError(formatCloudError(err));
+        return false;
+      } finally {
+        setCloudSyncing(false);
+      }
+    },
+    [formatCloudError]
+  );
+
+  const revokeCloudAdminEmail = useCallback(
+    async (email: string): Promise<boolean> => {
+      const user = cloudUserRef.current;
+      if (!user || !isCloudAdminRef.current) return false;
+      setCloudSyncing(true);
+      setCloudError(null);
+      setCloudNotice(null);
+      try {
+        await removeAuthorizedAdminEmail(email);
+        setAuthorizedAdminEmails((prev) => prev.filter((item) => item.email !== email));
+        setCloudNotice(`Removed cloud sync access for ${email}.`);
+        return true;
+      } catch (err) {
+        setCloudError(formatCloudError(err));
+        return false;
+      } finally {
+        setCloudSyncing(false);
+      }
+    },
+    [formatCloudError]
+  );
 
   const syncLocalAssetsToCloud = useCallback(async () => {
     const user = cloudUserRef.current;
@@ -1903,11 +2004,16 @@ export const PlcProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     isCloudAdmin,
     cloudSyncing,
     cloudError,
+    cloudErrorCode,
     cloudNotice,
+    authorizedAdminEmails,
     clearCloudMessages,
     signInCloudAdmin,
     signOutCloudAdmin,
     syncLocalAssetsToCloud,
+    refreshAuthorizedAdminEmails,
+    grantCloudAdminEmail,
+    revokeCloudAdminEmail,
     loginWithSession,
     logout,
     ensureOwnerPasswordConfigured,
