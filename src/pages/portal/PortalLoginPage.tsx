@@ -15,7 +15,7 @@ export const PortalLoginPage: React.FC = () => {
 
   const hasAccounts = state.users.length > 0;
   const [mode, setMode] = useState<'signin' | 'setup'>(hasAccounts ? 'signin' : 'setup');
-  const [fullName, setFullName] = useState('Advocate Sayed Shafayat');
+  const [fullName, setFullName] = useState('PeerZada Syed Shafayat Asghar Gillani');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);

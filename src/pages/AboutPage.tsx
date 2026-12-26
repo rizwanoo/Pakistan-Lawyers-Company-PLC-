@@ -104,25 +104,30 @@ export const AboutPage: React.FC = () => {
               <div className="aspect-[3/4] overflow-hidden border border-[#C5A56A]/50 bg-[#101411]">
                 <MediaImage
                   src={state.media.ownerGownPhotoUrl || state.media.ownerHeroPhotoUrl || founder?.photoDataUrl}
-                  alt="Advocate Sayed Shafayat — Founder and Owner"
+                  alt="PeerZada Syed Shafayat Asghar Gillani — Advocate High Court, Founder of Pakistan Lawyer's Company"
                   className="w-full h-full object-cover object-top"
-                  monogram="SS"
-                  fallbackLabel="Advocate Sayed Shafayat"
+                  monogram="PS"
+                  fallbackLabel="PeerZada Syed Shafayat Asghar Gillani"
                   fallbackSublabel="Upload original founder photographs inside Portal → Executive Members"
                 />
               </div>
             </div>
 
             <div className="lg:col-span-7">
-              <p className="text-xs font-semibold tracking-[0.16em] text-[#C5A56A] mb-3">
-                Founder / Owner
+              <p className="text-xs font-extrabold tracking-[0.18em] uppercase text-[#E4C27A] mb-3">
+                Founder &amp; Principal Counsel
               </p>
-              <h2 className="font-display text-4xl sm:text-5xl text-white leading-tight">
-                Advocate Sayed Shafayat
+              <h2 className="font-display font-bold text-3xl sm:text-[46px] leading-[1.14] text-transparent bg-clip-text bg-gradient-to-r from-[#FFF4D6] via-[#E6C57E] to-[#C5A56A] drop-shadow-[0_2px_10px_rgba(0,0,0,0.3)]">
+                PeerZada Syed Shafayat Asghar Gillani
               </h2>
-              <p className="mt-2 text-sm text-[#EDF4EF]/85">
-                {founder?.designation || 'Founder / Owner — Pakistan Lawyers Company'}
-              </p>
+              <div className="mt-4 pl-4 border-l-4 border-[#C5A56A] space-y-1">
+                <p className="text-base sm:text-lg font-extrabold tracking-[0.06em] uppercase text-white">
+                  Advocate High Court
+                </p>
+                <p className="text-sm sm:text-base font-bold tracking-[0.02em] text-[#E6C57E]">
+                  Founder of Pakistan Lawyer&apos;s Company
+                </p>
+              </div>
               <div className="mt-7 space-y-4 text-[15px] leading-[1.8] text-[#EDF4EF]/90 max-w-2xl">
                 <p>
                   {founder?.shortBio}
@@ -141,9 +146,9 @@ export const AboutPage: React.FC = () => {
                     <div className="aspect-[3/4] overflow-hidden border border-white/15 bg-[#101411]">
                       <MediaImage
                         src={slot.src}
-                        alt={`Advocate Sayed Shafayat — ${slot.label}`}
+                        alt={`PeerZada Syed Shafayat Asghar Gillani — ${slot.label}`}
                         className="w-full h-full object-cover object-top"
-                        monogram="SS"
+                        monogram="PS"
                       />
                     </div>
                     <p className="text-[11px] font-semibold text-[#C5A56A] leading-tight">{slot.label}</p>

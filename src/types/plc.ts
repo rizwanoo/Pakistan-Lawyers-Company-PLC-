@@ -272,7 +272,7 @@ export interface AuditLogEntry {
 export interface BrandMedia {
   logoDataUrl?: string; // Uploaded original PLC logo
   clientInteractionPhotoUrl?: string; // Uploaded blue-suit lawyer + uniformed client photograph
-  ownerHeroPhotoUrl?: string; // Primary portrait of Advocate Sayed Shafayat
+  ownerHeroPhotoUrl?: string; // Primary portrait of PeerZada Syed Shafayat Asghar Gillani
   ownerGownPhotoUrl?: string; // Lahore High Court gown portrait
   ownerChamberPhotoUrl?: string; // Tan suit full-length portrait
   ownerPodiumPhotoUrl?: string; // Speaking at podium photograph

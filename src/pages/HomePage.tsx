@@ -38,13 +38,89 @@ export const HomePage: React.FC = () => {
   const isUr = siteLang === 'ur';
   const rootRef = useRef<HTMLDivElement>(null);
   const [slideIdx, setSlideIdx] = useState(0);
+  const [portraitIdx, setPortraitIdx] = useState(0);
+
+  const founder = state.executives.find((e) => e.isFounder) ?? state.executives[0];
+
+  const founderPortraits = React.useMemo(() => {
+    const candidates: Array<{ src?: string; caption: string; alt: string }> = [
+      {
+        src: state.media.ownerGownPhotoUrl,
+        caption: 'High Court Robes · Sialkot',
+        alt: "PeerZada Syed Shafayat Asghar Gillani in High Court robes — Founder of Pakistan Lawyer's Company",
+      },
+      {
+        src: state.media.ownerHeroPhotoUrl,
+        caption: 'Principal Counsel · PLC',
+        alt: 'PeerZada Syed Shafayat Asghar Gillani — Advocate High Court studio portrait',
+      },
+      {
+        src: state.media.ownerChamberPhotoUrl,
+        caption: 'PLC Chamber · Sialkot',
+        alt: 'PeerZada Syed Shafayat Asghar Gillani inside the chamber',
+      },
+      {
+        src: state.media.ownerPodiumPhotoUrl,
+        caption: 'Address & Advocacy · PLC',
+        alt: 'PeerZada Syed Shafayat Asghar Gillani speaking at podium',
+      },
+      {
+        src: founder?.photoDataUrl,
+        caption: 'Founder & Principal · PLC',
+        alt: "PeerZada Syed Shafayat Asghar Gillani — Founder of Pakistan Lawyer's Company",
+      },
+    ];
+    const seen = new Set<string>();
+    return candidates.filter((item): item is { src: string; caption: string; alt: string } => {
+      if (!item.src || seen.has(item.src)) return false;
+      seen.add(item.src);
+      return true;
+    });
+  }, [
+    founder?.photoDataUrl,
+    state.media.ownerChamberPhotoUrl,
+    state.media.ownerGownPhotoUrl,
+    state.media.ownerHeroPhotoUrl,
+    state.media.ownerPodiumPhotoUrl,
+  ]);
+
+  const heroSlides = React.useMemo(() => {
+    const base = HERO_SLIDES.map((s) => ({ ...s, isPortrait: false }));
+    const ownerHeroSlides = founderPortraits.slice(0, 2).map((p) => ({
+      src: p.src,
+      alt: p.alt,
+      caption: p.caption,
+      isPortrait: true,
+    }));
+    // Interleave heritage architecture with authentic founder portrait(s)
+    if (ownerHeroSlides.length === 0) return base;
+    const merged = [base[0], ownerHeroSlides[0]];
+    if (base[1]) merged.push(base[1]);
+    if (ownerHeroSlides[1]) merged.push(ownerHeroSlides[1]);
+    return merged;
+  }, [founderPortraits]);
+
+  useEffect(() => {
+    setSlideIdx((prev) => prev % heroSlides.length);
+  }, [heroSlides.length]);
 
   useEffect(() => {
     const id = window.setInterval(() => {
-      setSlideIdx((prev) => (prev + 1) % HERO_SLIDES.length);
-    }, 7500);
+      setSlideIdx((prev) => (prev + 1) % heroSlides.length);
+    }, 6800);
     return () => window.clearInterval(id);
-  }, []);
+  }, [heroSlides.length]);
+
+  useEffect(() => {
+    if (founderPortraits.length <= 1) {
+      setPortraitIdx(0);
+      return;
+    }
+    const id = window.setInterval(() => {
+      setPortraitIdx((prev) => (prev + 1) % founderPortraits.length);
+    }, 5800);
+    return () => window.clearInterval(id);
+  }, [founderPortraits.length]);
 
   useEffect(() => {
     let resizeTimer: number | null = null;
@@ -162,7 +238,6 @@ export const HomePage: React.FC = () => {
     };
   }, [siteLang]);
 
-  const founder = state.executives.find((e) => e.isFounder) ?? state.executives[0];
   const otherExecutives = state.executives.filter((e) => e.id !== founder?.id && e.visible).slice(0, 4);
   const confirmedServices = state.services.filter((s) => s.status === 'confirmed');
   const displayServices = (confirmedServices.length > 0 ? confirmedServices : state.services).slice(0, 6);
@@ -183,28 +258,30 @@ export const HomePage: React.FC = () => {
         <section className="hero-frame relative min-h-[88svh] w-full overflow-hidden bg-[#101411] flex items-center">
           {/* Full-bleed photographic background with gentle crossfade, Ken Burns & smooth parallax */}
           <div className="hero-parallax-media absolute inset-0 -top-6 -bottom-10 will-change-transform">
-            {HERO_SLIDES.map((slide, idx) => (
+            {heroSlides.map((slide, idx) => (
               <img
-                key={slide.src}
+                key={`${slide.src.slice(0, 64)}-${idx}`}
                 src={slide.src}
                 alt={slide.alt}
                 referrerPolicy="no-referrer"
-                className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-[1600ms] ease-out ${
+                className={`absolute inset-0 w-full h-full object-cover ${
+                  slide.isPortrait ? 'object-top' : 'object-center'
+                } transition-opacity duration-[1600ms] ease-out ${
                   idx === slideIdx ? 'opacity-100 hero-ken-burns' : 'opacity-0'
                 }`}
               />
             ))}
             {/* Measured scrim preserving original photographic tone while securing crisp AA contrast */}
-            <div className="absolute inset-0 bg-gradient-to-r from-[#101411]/88 via-[#064D2C]/58 to-[#101411]/45" />
-            <div className="absolute inset-0 bg-gradient-to-t from-[#101411]/85 via-transparent to-[#101411]/45" />
+            <div className="absolute inset-0 bg-gradient-to-r from-[#101411]/92 via-[#064D2C]/66 to-[#101411]/55" />
+            <div className="absolute inset-0 bg-gradient-to-t from-[#101411]/88 via-transparent to-[#101411]/45" />
           </div>
 
           <div className="relative z-10 w-full max-w-[1320px] mx-auto px-5 sm:px-8 pt-24 sm:pt-28 pb-16 sm:pb-20">
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
-              <div className="lg:col-span-8">
-                <div className="hero-reveal flex items-center gap-4 mb-7">
-                  <PlcLogo size={88} logoDataUrl={state.media.logoDataUrl} className="shadow-2xl shadow-black/50 shrink-0" />
-                  <div className={`text-xs tracking-[0.16em] text-[#C5A56A] font-extrabold leading-relaxed ${isUr ? 'font-urdu text-sm tracking-normal' : ''}`}>
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
+              <div className="lg:col-span-7">
+                <div className="hero-reveal flex items-center gap-4 mb-6">
+                  <PlcLogo size={82} logoDataUrl={state.media.logoDataUrl} className="shadow-2xl shadow-black/50 shrink-0" />
+                  <div className={`text-xs tracking-[0.16em] text-[#E6C57E] font-extrabold leading-relaxed ${isUr ? 'font-urdu text-sm tracking-normal' : ''}`}>
                     <div>{isUr ? 'سیالکوٹ، پنجاب، پاکستان' : 'SIALKOT, PUNJAB, PAKISTAN'}</div>
                     <div className="text-[#00E52B] mt-0.5 font-bold tracking-[0.06em]">
                       {isUr ? '2016 نشانِ وقار · پاکستان لائرز کمپنی' : 'Emblem Bearing 2016 Branding'}
@@ -217,13 +294,13 @@ export const HomePage: React.FC = () => {
                     <h1
                       dir="rtl"
                       className="hero-reveal font-urdu font-bold text-white leading-[1.85] text-right"
-                      style={{ fontSize: 'clamp(2.2rem, 4.6vw, 4rem)' }}
+                      style={{ fontSize: 'clamp(2.1rem, 4.2vw, 3.6rem)' }}
                     >
                       وقار کے ساتھ وکالت۔
                       <br />
-                      <span className="text-[#C5A56A]">انصاف سے غیر متزلزل عہد۔</span>
+                      <span className="text-[#E6C57E]">انصاف سے غیر متزلزل عہد۔</span>
                     </h1>
-                    <p dir="rtl" className="hero-reveal mt-6 font-urdu text-lg md:text-xl leading-[2.1] text-white/90 text-right max-w-2xl">
+                    <p dir="rtl" className="hero-reveal mt-5 font-urdu text-lg md:text-xl leading-[2.1] text-white/90 text-right max-w-2xl">
                       پاکستان لائرز کمپنی سیالکوٹ میں ماہر اور تجربہ کار وکلاء کی قیادت میں پیشہ ورانہ قانونی مشاورت اور مؤثر نمائندگی فراہم کرتی ہے۔
                     </p>
                   </>
@@ -231,29 +308,29 @@ export const HomePage: React.FC = () => {
                   <>
                     <h1
                       className="hero-reveal font-display font-bold text-white leading-[1.06] tracking-[-0.015em]"
-                      style={{ fontSize: 'clamp(2.5rem, 5.4vw, 4.85rem)' }}
+                      style={{ fontSize: 'clamp(2.35rem, 4.5vw, 4.25rem)' }}
                     >
                       Advocacy with purpose.
                       <br />
-                      <span className="text-[#C5A56A]">Commitment to justice.</span>
+                      <span className="text-[#E6C57E]">Commitment to justice.</span>
                     </h1>
 
-                    <p className="hero-reveal mt-6 text-[16px] md:text-[18px] font-medium leading-[1.7] text-white/90 max-w-2xl">
+                    <p className="hero-reveal mt-5 text-[15.5px] md:text-[17px] font-medium leading-[1.7] text-white/90 max-w-xl">
                       Pakistan Lawyers Company brings together legal professionals dedicated to
                       authoritative advocacy, thoughtful legal guidance and client-focused representation.
                     </p>
 
-                    <p className="hero-reveal mt-5 font-urdu text-xl md:text-2xl text-[#EDF4EF]/95 text-right max-w-xl" dir="rtl">
+                    <p className="hero-reveal mt-4 font-urdu text-xl md:text-2xl text-[#EDF4EF]/95 text-right max-w-xl" dir="rtl">
                       قانونی وقار، پیشہ ورانہ وکالت اور موکلین کے حقوق کی مؤثر نمائندگی
                     </p>
                   </>
                 )}
 
-                <div className="hero-reveal mt-9 flex flex-wrap items-center gap-4">
+                <div className="hero-reveal mt-8 flex flex-wrap items-center gap-3.5">
                   <button
                     type="button"
                     onClick={() => navigate('/contact')}
-                    className="inline-flex items-center gap-2.5 px-7 py-4 bg-[#C5A56A] text-[#101411] text-[13px] font-extrabold tracking-[0.04em] hover:bg-[#d8b97e] transition-colors cursor-pointer whitespace-nowrap shadow-lg shadow-black/25"
+                    className="inline-flex items-center gap-2.5 px-7 py-4 bg-[#C5A56A] text-[#101411] text-[13px] font-extrabold tracking-[0.04em] hover:bg-[#d8b97e] transition-colors cursor-pointer whitespace-nowrap shadow-lg shadow-black/30"
                   >
                     {isUr ? 'قانونی مشاورت بک کریں' : 'Book a Consultation'}
                     <ArrowRight className="w-4 h-4" />
@@ -261,37 +338,102 @@ export const HomePage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => navigate('/executive-members')}
-                    className="inline-flex items-center gap-2.5 px-7 py-4 border-2 border-white/50 text-white text-[13px] font-extrabold tracking-[0.04em] hover:bg-[#064D2C]/60 transition-colors cursor-pointer whitespace-nowrap"
+                    className="inline-flex items-center gap-2.5 px-7 py-4 border-2 border-white/50 text-white text-[13px] font-extrabold tracking-[0.04em] hover:bg-[#064D2C]/65 transition-colors cursor-pointer whitespace-nowrap"
                   >
                     {isUr ? 'ہماری قانونی ٹیم دیکھیں' : 'Meet Our Legal Team'}
                     <ArrowRight className="w-4 h-4" />
                   </button>
                 </div>
+
+                {/* Background slideshow indicator strip */}
+                <div className="hero-reveal mt-7 flex items-center gap-3 text-[11px] text-[#E6C57E]/90">
+                  <div className="flex items-center gap-1.5">
+                    {heroSlides.map((_, idx) => (
+                      <button
+                        key={idx}
+                        type="button"
+                        onClick={() => setSlideIdx(idx)}
+                        aria-label={`View hero slide ${idx + 1}`}
+                        className={`h-0.5 cursor-pointer transition-all duration-300 ${
+                          idx === slideIdx ? 'w-8 bg-[#E6C57E]' : 'w-4 bg-white/30 hover:bg-white/60'
+                        }`}
+                      />
+                    ))}
+                  </div>
+                  <span className="truncate font-semibold tracking-[0.04em] text-[#EDF4EF]/80">
+                    {heroSlides[slideIdx]?.caption}
+                  </span>
+                </div>
               </div>
 
-              <div className="lg:col-span-4 hidden lg:flex flex-col items-end justify-end self-end">
-                <div className="hero-reveal bg-[#101411]/65 backdrop-blur-sm border border-[#C5A56A]/30 p-6 max-w-xs text-left">
-                  <p className="text-[11px] font-semibold tracking-[0.14em] text-[#C5A56A] mb-2">
-                    Chamber Principle
-                  </p>
-                  <p className="font-editorial italic text-xl leading-snug text-white">
-                    “The right counsel matters — measured advice, careful preparation, and principled representation.”
-                  </p>
-                  <div className="mt-4 pt-3 border-t border-white/15 flex items-center justify-between text-[11px] text-[#BFC8C4]">
-                    <span>{HERO_SLIDES[slideIdx].caption}</span>
-                    <div className="flex gap-1.5">
-                      {HERO_SLIDES.map((_, idx) => (
-                        <button
-                          key={idx}
-                          type="button"
-                          onClick={() => setSlideIdx(idx)}
-                          aria-label={`View slide ${idx + 1}`}
-                          className={`w-5 h-0.5 cursor-pointer transition-colors ${
-                            idx === slideIdx ? 'bg-[#00E52B]' : 'bg-white/30'
-                          }`}
-                        />
-                      ))}
+              {/* Cinematic Founder Portrait Showcase Frame */}
+              <div className="lg:col-span-5 flex justify-center lg:justify-end">
+                <div className="hero-reveal relative w-full max-w-[390px] aspect-[3/4] border border-[#C5A56A]/65 bg-[#0a140f] shadow-[0_24px_60px_rgba(0,0,0,0.65)] overflow-hidden group">
+                  {/* Rotating authentic founder portrait(s) */}
+                  {founderPortraits.length > 0 ? (
+                    founderPortraits.map((p, idx) => (
+                      <img
+                        key={`${p.src.slice(0, 48)}-${idx}`}
+                        src={p.src}
+                        alt={p.alt}
+                        className={`absolute inset-0 w-full h-full object-cover object-top transition-opacity duration-[1300ms] ease-out ${
+                          idx === portraitIdx ? 'opacity-100 scale-[1.02]' : 'opacity-0 scale-100'
+                        }`}
+                      />
+                    ))
+                  ) : (
+                    <MediaImage
+                      src={undefined}
+                      alt="PeerZada Syed Shafayat Asghar Gillani — Advocate High Court"
+                      className="w-full h-full object-cover object-top"
+                      monogram="PS"
+                      fallbackLabel="PeerZada Syed Shafayat Asghar Gillani"
+                      fallbackSublabel="Upload original portrait in Portal → Executive Members"
+                    />
+                  )}
+
+                  {/* Rich cinematic bottom gradient for crisp bold gold title overlay */}
+                  <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[52%] bg-gradient-to-t from-[#08110c] via-[#08110c]/82 to-transparent" />
+                  {/* Subtle top gold hairline accent */}
+                  <div className="pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-transparent via-[#E6C57E] to-transparent" />
+
+                  {/* Prestigious Founder Nameplate */}
+                  <div className="absolute inset-x-0 bottom-0 p-5 sm:p-6">
+                    <p className="text-[10.5px] font-extrabold tracking-[0.2em] uppercase text-[#E6C57E] mb-1.5">
+                      Founder &amp; Principal
+                    </p>
+                    <h2 className="font-display font-bold text-[22px] sm:text-[25px] leading-[1.16] text-transparent bg-clip-text bg-gradient-to-r from-[#FFF4D6] via-[#E6C57E] to-[#C5A56A] drop-shadow-[0_2px_8px_rgba(0,0,0,0.75)]">
+                      PeerZada Syed Shafayat Asghar Gillani
+                    </h2>
+                    <div className="mt-2.5 pl-3 border-l-2 border-[#C5A56A] space-y-0.5">
+                      <p className="text-[11.5px] font-extrabold uppercase tracking-[0.09em] text-white">
+                        Advocate High Court
+                      </p>
+                      <p className="text-[11.5px] font-bold text-[#E6C57E]">
+                        Founder of Pakistan Lawyer&apos;s Company
+                      </p>
                     </div>
+
+                    {founderPortraits.length > 1 && (
+                      <div className="mt-3.5 pt-2.5 border-t border-white/15 flex items-center justify-between gap-2">
+                        <span className="text-[10.5px] text-[#EDF4EF]/75 font-medium truncate">
+                          {founderPortraits[portraitIdx]?.caption}
+                        </span>
+                        <div className="flex gap-1.5 shrink-0">
+                          {founderPortraits.map((_, idx) => (
+                            <button
+                              key={idx}
+                              type="button"
+                              onClick={() => setPortraitIdx(idx)}
+                              aria-label={`View founder portrait ${idx + 1}`}
+                              className={`h-1 cursor-pointer transition-all ${
+                                idx === portraitIdx ? 'w-5 bg-[#E6C57E]' : 'w-2 bg-white/35 hover:bg-white/60'
+                              }`}
+                            />
+                          ))}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>
@@ -380,32 +522,37 @@ export const HomePage: React.FC = () => {
                 <div className="aspect-[3/4] w-full max-w-md mx-auto lg:mx-0 overflow-hidden border border-[#C5A56A]/45 bg-[#101411]">
                   <MediaImage
                     src={state.media.ownerGownPhotoUrl || state.media.ownerHeroPhotoUrl || founder?.photoDataUrl}
-                    alt="Advocate Sayed Shafayat — Founder and Owner of Pakistan Lawyers Company"
+                    alt="PeerZada Syed Shafayat Asghar Gillani — Advocate High Court, Founder of Pakistan Lawyer's Company"
                     className="w-full h-full object-cover object-top"
-                    monogram="SS"
-                    fallbackLabel="Advocate Sayed Shafayat"
+                    monogram="PS"
+                    fallbackLabel="PeerZada Syed Shafayat Asghar Gillani"
                     fallbackSublabel="Original supplied portrait ready to upload in Portal → Executive Members"
                   />
                 </div>
               </div>
 
               <div className="lg:col-span-7 flex flex-col justify-center">
-                <p className="text-xs font-semibold tracking-[0.16em] text-[#C5A56A] mb-3">
-                  Founder & Principal
+                <p className="text-xs font-extrabold tracking-[0.18em] uppercase text-[#E4C27A] mb-3">
+                  Founder &amp; Principal Counsel
                 </p>
-                <h2 className="font-display text-3xl sm:text-5xl text-white leading-[1.1]">
-                  Advocate Sayed Shafayat
+                <h2 className="font-display font-bold text-3xl sm:text-[46px] leading-[1.14] text-transparent bg-clip-text bg-gradient-to-r from-[#FFF4D6] via-[#E6C57E] to-[#C5A56A] drop-shadow-[0_2px_10px_rgba(0,0,0,0.3)]">
+                  PeerZada Syed Shafayat Asghar Gillani
                 </h2>
-                <p className="mt-2.5 text-sm font-medium text-[#EDF4EF]/85 tracking-[0.03em]">
-                  Founder / Owner — Pakistan Lawyers Company · Sialkot, Pakistan
-                </p>
-                <p className="mt-7 text-[15.5px] leading-[1.8] text-[#EDF4EF]/90 max-w-xl">
-                  As founder and owner of Pakistan Lawyers Company, Advocate Sayed Shafayat leads the
-                  chamber’s commitment to thoughtful legal guidance, structured client care, and
+                <div className="mt-4 pl-4 border-l-4 border-[#C5A56A] space-y-1">
+                  <p className="text-base sm:text-lg font-extrabold tracking-[0.06em] uppercase text-white">
+                    Advocate High Court
+                  </p>
+                  <p className="text-sm sm:text-base font-bold tracking-[0.02em] text-[#E6C57E]">
+                    Founder of Pakistan Lawyer&apos;s Company
+                  </p>
+                </div>
+                <p className="mt-6 text-[15.5px] leading-[1.8] text-[#EDF4EF]/90 max-w-xl">
+                  As Founder of Pakistan Lawyer&apos;s Company, PeerZada Syed Shafayat Asghar Gillani leads the
+                  chamber&apos;s commitment to thoughtful legal guidance, structured client care, and
                   principled advocacy. Verified academic credentials, bar enrolments, and biographical
                   highlights are maintained directly inside the chamber portal prior to public release.
                 </p>
-                <p className="mt-5 font-editorial italic text-2xl text-[#C5A56A]">
+                <p className="mt-5 font-editorial italic text-2xl text-[#E6C57E]">
                   “A commitment to your legal interests.”
                 </p>
 
@@ -565,7 +712,7 @@ export const HomePage: React.FC = () => {
                 <div className="aspect-[4/3] w-full overflow-hidden border border-[#174A32]/15 bg-[#101411]">
                   <MediaImage
                     src={state.media.clientInteractionPhotoUrl}
-                    alt="Advocate Sayed Shafayat with a client in professional consultation setting"
+                    alt="PeerZada Syed Shafayat Asghar Gillani with a client in professional consultation setting"
                     className="w-full h-full object-cover object-top"
                     monogram="PLC"
                     fallbackLabel="Client Relationship Showcase"

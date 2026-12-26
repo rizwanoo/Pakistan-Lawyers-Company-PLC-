@@ -21,6 +21,10 @@ import {
 import { usePlc } from '../../context/PlcContext';
 import { formatPKTDateTime, getTodayPKT } from '../../data/defaults';
 import { exportLegalDocx, printLegalDocument } from '../../lib/exportDocument';
+import {
+  downloadAllDiariesPdf,
+  downloadCompleteChamberDossierPdf,
+} from '../../lib/exportReportsPdf';
 import { compressImageToCloudDataUrl } from '../../lib/imageCompression';
 import type { BlogPost, HearingRecord, LegalDocumentRecord, UserRole } from '../../types/plc';
 import { MediaImage } from '../MediaImage';
@@ -81,7 +85,7 @@ export const HearingsModule: React.FC = () => {
       nextHearingDate,
       notes,
       outcome,
-      assignedAdvocate: state.executives[0]?.fullName ?? 'Advocate Sayed Shafayat',
+      assignedAdvocate: state.executives[0]?.fullName ?? 'PeerZada Syed Shafayat Asghar Gillani',
       status,
     });
     setShow(false);
@@ -342,7 +346,7 @@ export const FollowUpsModule: React.FC = () => {
                   caseNumber: '',
                   dueDate,
                   dueTime: '12:00',
-                  assignedTo: state.executives[0]?.fullName ?? 'Advocate Sayed Shafayat',
+                  assignedTo: state.executives[0]?.fullName ?? 'PeerZada Syed Shafayat Asghar Gillani',
                   priority,
                   completed: editId ? Boolean(state.followUps.find((f) => f.id === editId)?.completed) : false,
                   notes: '',
@@ -641,10 +645,10 @@ export const ExecutivesMediaModule: React.FC = () => {
     note: string;
   }[] = [
     { key: 'logoDataUrl', label: 'Original PLC Logo', note: 'Circular green scales-of-justice emblem on black.' },
-    { key: 'ownerGownPhotoUrl', label: 'Advocate Sayed Shafayat — Gown Portrait', note: 'Lahore High Court robe portrait.' },
-    { key: 'ownerHeroPhotoUrl', label: 'Advocate Sayed Shafayat — Studio Suit', note: 'Formal black suit studio portrait.' },
-    { key: 'ownerChamberPhotoUrl', label: 'Advocate Sayed Shafayat — Tan Suit', note: 'Full-length chamber portrait.' },
-    { key: 'ownerPodiumPhotoUrl', label: 'Advocate Sayed Shafayat — Podium Address', note: 'Speaking at microphone.' },
+    { key: 'ownerGownPhotoUrl', label: 'PeerZada Syed Shafayat Asghar Gillani — Gown Portrait', note: 'Lahore High Court robe portrait.' },
+    { key: 'ownerHeroPhotoUrl', label: 'PeerZada Syed Shafayat Asghar Gillani — Studio Suit', note: 'Formal black suit studio portrait.' },
+    { key: 'ownerChamberPhotoUrl', label: 'PeerZada Syed Shafayat Asghar Gillani — Tan Suit', note: 'Full-length chamber portrait.' },
+    { key: 'ownerPodiumPhotoUrl', label: 'PeerZada Syed Shafayat Asghar Gillani — Podium Address', note: 'Speaking at microphone.' },
     { key: 'clientInteractionPhotoUrl', label: 'Client Relationship Photograph', note: 'Blue suit advocate with uniformed client (confirm consent).' },
   ];
 
@@ -856,28 +860,60 @@ export const ReportsModule: React.FC = () => {
 
   const activeCases = state.cases.filter((c) => !['Completed', 'Closed', 'Archived'].includes(c.status)).length;
   const completedFollowUps = state.followUps.filter((f) => f.completed).length;
+  const diaryCount = Object.keys(state.diaryNotes).length;
 
   return (
-    <div className="bg-white border border-[#174A32]/15 p-6 space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h3 className="font-display text-2xl text-[#101411]">Chamber Practice Summary</h3>
-          <p className="text-xs text-[#4F6156]">Live figures computed strictly from stored records.</p>
+    <div className="space-y-6">
+      <CloudSyncBar />
+      <div className="bg-white border border-[#174A32]/15 p-5 sm:p-6 space-y-6">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div>
+            <h3 className="font-display text-2xl text-[#101411]">Chamber Practice Summary &amp; PDF Downloads</h3>
+            <p className="text-xs text-[#4F6156] mt-0.5">
+              Live figures computed from stored records. Download branded PDF archives directly for chamber files or printing.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => downloadCompleteChamberDossierPdf(state)}
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-[#064D2C] text-white text-xs font-bold hover:bg-[#08783C] cursor-pointer whitespace-nowrap"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Download Complete Chamber PDF
+            </button>
+            <button
+              type="button"
+              onClick={() => downloadAllDiariesPdf(state)}
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-[#C5A56A] text-[#101411] text-xs font-bold hover:bg-[#d6b77b] cursor-pointer whitespace-nowrap"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Download All Diaries PDF
+            </button>
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="px-4 py-2.5 border border-[#174A32]/25 text-xs font-semibold hover:bg-[#FAF9F4] cursor-pointer whitespace-nowrap"
+            >
+              Print Report
+            </button>
+          </div>
         </div>
-        <button type="button" onClick={() => window.print()} className="px-4 py-2 border border-[#174A32]/25 text-xs font-semibold cursor-pointer">
-          Print Report
-        </button>
-      </div>
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 border-t border-b border-[#174A32]/15 py-6 tabular-nums">
-        <div><p className="text-xs text-[#4F6156]">Total Clients</p><p className="font-display text-3xl text-[#064D2C]">{state.clients.length}</p></div>
-        <div><p className="text-xs text-[#4F6156]">Active Cases</p><p className="font-display text-3xl text-[#064D2C]">{activeCases}</p></div>
-        <div><p className="text-xs text-[#4F6156]">Scheduled Hearings</p><p className="font-display text-3xl text-[#064D2C]">{state.hearings.length}</p></div>
-        <div><p className="text-xs text-[#4F6156]">Follow-ups Completed</p><p className="font-display text-3xl text-[#064D2C]">{completedFollowUps} / {state.followUps.length}</p></div>
-      </div>
-      <div className="text-xs text-[#4F6156]">
-        Saved Legal Drafts: <strong className="text-[#101411]">{state.documents.length}</strong> · Approved:{' '}
-        <strong className="text-[#101411]">{state.documents.filter((d) => d.status === 'Approved').length}</strong> ·
-        Public Consultation Enquiries: <strong className="text-[#101411]">{state.enquiries.length}</strong>
+        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4 border-t border-b border-[#174A32]/15 py-6 tabular-nums">
+          <div><p className="text-xs text-[#4F6156]">Total Clients</p><p className="font-display text-3xl text-[#064D2C]">{state.clients.length}</p></div>
+          <div><p className="text-xs text-[#4F6156]">Active Cases</p><p className="font-display text-3xl text-[#064D2C]">{activeCases}</p></div>
+          <div><p className="text-xs text-[#4F6156]">Court Hearings</p><p className="font-display text-3xl text-[#064D2C]">{state.hearings.length}</p></div>
+          <div><p className="text-xs text-[#4F6156]">Daily Diaries</p><p className="font-display text-3xl text-[#064D2C]">{diaryCount}</p></div>
+          <div><p className="text-xs text-[#4F6156]">Calendar Events</p><p className="font-display text-3xl text-[#064D2C]">{state.calendarEvents.length}</p></div>
+          <div><p className="text-xs text-[#4F6156]">Follow-ups Done</p><p className="font-display text-3xl text-[#064D2C]">{completedFollowUps} / {state.followUps.length}</p></div>
+        </div>
+        <div className="text-xs text-[#4F6156]">
+          Saved Legal Drafts: <strong className="text-[#101411]">{state.documents.length}</strong> · Approved:{' '}
+          <strong className="text-[#101411]">{state.documents.filter((d) => d.status === 'Approved').length}</strong> ·
+          Public Consultation Enquiries: <strong className="text-[#101411]">{state.enquiries.length}</strong> ·
+          Courts: <strong className="text-[#101411]">{state.courts.length}</strong> ·
+          Judges: <strong className="text-[#101411]">{state.judges.length}</strong>
+        </div>
       </div>
     </div>
   );
@@ -1029,6 +1065,7 @@ export const SettingsModule: React.FC = () => {
 
   return (
     <div className="space-y-6">
+      <CloudSyncBar />
       {/* Chamber Contact Information */}
       <div className="bg-white border border-[#174A32]/15 p-5 space-y-4 text-xs">
         <h3 className="font-display text-2xl text-[#101411]">Verified Chamber Contact Details</h3>
@@ -1148,14 +1185,21 @@ export const SettingsModule: React.FC = () => {
         </div>
 
         <div className="bg-white border border-[#174A32]/15 p-5 space-y-3">
-          <h3 className="font-display text-xl text-[#101411]">Environment &amp; Local Mode</h3>
+          <h3 className="font-display text-xl text-[#101411]">Database Sync &amp; Chamber Exports</h3>
           <p className="text-[#4F6156]">
-            Timezone: <strong>{state.settings.timezone}</strong> · Public Photos &amp; Blogs: <strong>Firebase Cloud Sync</strong> · Case Records: <strong>Local Browser</strong>
+            Timezone: <strong>{state.settings.timezone}</strong> · Public Photos &amp; Blogs: <strong>Firebase Cloud Sync</strong> · Daily Diaries &amp; Chamber Records: <strong>Firebase Cloud Sync (Admin Only)</strong>
           </p>
           <p className="text-[#4F6156]">
             AI Drafting API: <strong>{aiConfigured ? 'Configured on Server' : 'GEMINI_API_KEY not set'}</strong> · SMTP / WhatsApp API: <strong>Not connected</strong>
           </p>
           <div className="pt-2 flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => downloadCompleteChamberDossierPdf(state)}
+              className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#064D2C] text-white font-bold hover:bg-[#08783C] cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" /> Download Complete Chamber PDF
+            </button>
             <button type="button" onClick={loadDemoRecords} className="px-4 py-2 bg-[#C5A56A] text-[#101411] font-bold cursor-pointer">
               Load Anonymized Sample Records
             </button>
@@ -1188,7 +1232,7 @@ export const BlogsAdminModule: React.FC = () => {
   const [titleUr, setTitleUr] = useState('');
   const [category, setCategory] = useState('Legal Update');
   const [authorName, setAuthorName] = useState(
-    state.executives[0]?.fullName ?? 'Advocate Sayed Shafayat'
+    state.executives[0]?.fullName ?? 'PeerZada Syed Shafayat Asghar Gillani'
   );
   const [publishedDate, setPublishedDate] = useState(getTodayPKT());
   const [excerpt, setExcerpt] = useState('');
@@ -1214,7 +1258,7 @@ export const BlogsAdminModule: React.FC = () => {
     setTitle('');
     setTitleUr('');
     setCategory('Legal Update');
-    setAuthorName(state.executives[0]?.fullName ?? 'Advocate Sayed Shafayat');
+    setAuthorName(state.executives[0]?.fullName ?? 'PeerZada Syed Shafayat Asghar Gillani');
     setPublishedDate(getTodayPKT());
     setExcerpt('');
     setExcerptUr('');

@@ -1,7 +1,12 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
 import { doc, getDoc } from 'firebase/firestore';
-import { createAnonymizedDemoRecords, createInitialPlcState } from '../data/defaults';
+import {
+  createAnonymizedDemoRecords,
+  createInitialPlcState,
+  FOUNDER_DESIGNATION,
+  FOUNDER_FULL_NAME,
+} from '../data/defaults';
 import {
   addAuthorizedAdminEmail,
   BRAND_MEDIA_KEYS,
@@ -19,6 +24,13 @@ import {
   syncAllLocalPublicAssetsToCloud,
   type AuthorizedAdminEmailEntry,
 } from '../lib/cloudSync';
+import {
+  deletePrivateItemFromCloud,
+  fetchPrivatePracticeSnapshot,
+  savePrivateItemToCloud,
+  syncAllPrivatePracticeToCloud,
+  type PrivatePracticeSnapshot,
+} from '../lib/privateCloudSync';
 import { auth, CLOUD_OWNER_EMAIL, db, googleProvider } from '../lib/firebase';
 import type {
   AuditLogEntry,
@@ -307,7 +319,15 @@ interface PlcContextValue {
   clearCloudMessages: () => void;
   signInCloudAdmin: () => Promise<void>;
   signOutCloudAdmin: () => Promise<void>;
-  syncLocalAssetsToCloud: () => Promise<{ mediaCount: number; execCount: number; blogCount: number } | null>;
+  syncLocalAssetsToCloud: () => Promise<{
+    mediaCount: number;
+    execCount: number;
+    blogCount: number;
+    privateCount: number;
+    diariesCount: number;
+    clientsCount: number;
+    casesCount: number;
+  } | null>;
   refreshAuthorizedAdminEmails: () => Promise<void>;
   grantCloudAdminEmail: (email: string, label: string) => Promise<boolean>;
   revokeCloudAdminEmail: (email: string) => Promise<boolean>;
@@ -397,12 +417,29 @@ interface PlcContextValue {
 
 const PlcContext = createContext<PlcContextValue | null>(null);
 
+function normalizeFounderExecutive(ex: ExecutiveMember): ExecutiveMember {
+  const isLegacyFounder =
+    ex.id === 'exec-sayed-shafayat' &&
+    (ex.fullName.trim().toLowerCase() === 'advocate sayed shafayat' ||
+      ex.designation.trim() === 'Founder / Owner — Pakistan Lawyers Company');
+  if (!isLegacyFounder) return ex;
+  return {
+    ...ex,
+    fullName: FOUNDER_FULL_NAME,
+    designation: FOUNDER_DESIGNATION,
+  };
+}
+
 function loadInitialState(): PlcState {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return createInitialPlcState();
     const parsed = JSON.parse(raw) as Partial<PlcState>;
     const base = createInitialPlcState();
+    const loadedExecs =
+      Array.isArray(parsed.executives) && parsed.executives.length > 0
+        ? parsed.executives.map(normalizeFounderExecutive)
+        : base.executives;
     return {
       ...base,
       ...parsed,
@@ -415,7 +452,7 @@ function loadInitialState(): PlcState {
       media: { ...base.media, ...(parsed.media ?? {}) },
       blogs: Array.isArray(parsed.blogs) ? parsed.blogs : [],
       blogComments: Array.isArray(parsed.blogComments) ? parsed.blogComments : [],
-      executives: Array.isArray(parsed.executives) && parsed.executives.length > 0 ? parsed.executives : base.executives,
+      executives: loadedExecs,
       services: Array.isArray(parsed.services) ? parsed.services : base.services,
       auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : base.auditLogs,
     };
@@ -538,6 +575,52 @@ export const PlcProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [formatCloudError]
   );
 
+  const mergePrivateSnapshot = useCallback((snapshot: PrivatePracticeSnapshot) => {
+    if (snapshot.totalLoaded === 0) return;
+    const mergeById = <T extends { id: string }>(localArr: T[], cloudArr: T[]): T[] => {
+      if (cloudArr.length === 0) return localArr;
+      const cloudMap = new Map(cloudArr.map((item) => [item.id, item]));
+      const updated = localArr.map((localItem) => {
+        const cloudItem = cloudMap.get(localItem.id);
+        if (!cloudItem) return localItem;
+        cloudMap.delete(localItem.id);
+        return { ...localItem, ...cloudItem };
+      });
+      return [...updated, ...Array.from(cloudMap.values())];
+    };
+
+    setState((prev) => {
+      const mergedBlogs =
+        snapshot.blogDrafts.length > 0
+          ? mergeById(prev.blogs, snapshot.blogDrafts).sort(
+              (a, b) =>
+                Number(b.featured) - Number(a.featured) ||
+                b.publishedDate.localeCompare(a.publishedDate)
+            )
+          : prev.blogs;
+
+      return {
+        ...prev,
+        clients: mergeById(prev.clients, snapshot.clients),
+        cases: mergeById(prev.cases, snapshot.cases),
+        hearings: mergeById(prev.hearings, snapshot.hearings),
+        calendarEvents: mergeById(prev.calendarEvents, snapshot.calendarEvents),
+        diaryNotes:
+          Object.keys(snapshot.diaryNotes).length > 0
+            ? { ...prev.diaryNotes, ...snapshot.diaryNotes }
+            : prev.diaryNotes,
+        courts: mergeById(prev.courts, snapshot.courts),
+        judges: mergeById(prev.judges, snapshot.judges),
+        followUps: mergeById(prev.followUps, snapshot.followUps),
+        documents: mergeById(prev.documents, snapshot.documents),
+        enquiries: mergeById(prev.enquiries, snapshot.enquiries),
+        services: mergeById(prev.services, snapshot.services),
+        blogs: mergedBlogs,
+        blogComments: mergeById(prev.blogComments, snapshot.blogComments),
+      };
+    });
+  }, []);
+
   // Track Firebase Google Auth state for Cloud Admin sync
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (user) => {
@@ -558,13 +641,18 @@ export const PlcProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           .catch(() => {
             // keep list empty on transient read failure
           });
+        fetchPrivatePracticeSnapshot()
+          .then(mergePrivateSnapshot)
+          .catch(() => {
+            // keep local state if private cloud fetch temporarily fails
+          });
       } else {
         setAuthorizedAdminEmails([]);
       }
       setCloudAuthReady(true);
     });
     return () => unsub();
-  }, [checkIsCloudAdmin]);
+  }, [checkIsCloudAdmin, mergePrivateSnapshot]);
 
   // Load permanent public cloud media, executives, and published blogs once on mount
   useEffect(() => {
@@ -595,9 +683,9 @@ export const PlcProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               };
             });
             const extraCloud = Array.from(cloudById.values());
-            mergedExecs = [...updatedLocal, ...extraCloud].sort(
-              (a, b) => a.displayOrder - b.displayOrder
-            );
+            mergedExecs = [...updatedLocal, ...extraCloud]
+              .map(normalizeFounderExecutive)
+              .sort((a, b) => a.displayOrder - b.displayOrder);
           }
 
           let mergedBlogs = prev.blogs;
@@ -657,9 +745,16 @@ export const PlcProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setIsCloudAdmin(true);
         isCloudAdminRef.current = true;
         cloudUserRef.current = user;
-        setCloudNotice('Google Cloud Sync connected. All new uploads save permanently for every visitor.');
+        setCloudNotice(
+          'Google Cloud Sync connected. Public photos/blogs AND private daily diaries/chamber records now save permanently.'
+        );
         listAuthorizedAdminEmails()
           .then(setAuthorizedAdminEmails)
+          .catch(() => {
+            // ignore transient failure
+          });
+        fetchPrivatePracticeSnapshot()
+          .then(mergePrivateSnapshot)
           .catch(() => {
             // ignore transient failure
           });
@@ -685,7 +780,7 @@ export const PlcProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } finally {
       setCloudSyncing(false);
     }
-  }, [checkIsCloudAdmin, formatCloudError]);
+  }, [checkIsCloudAdmin, formatCloudError, mergePrivateSnapshot]);
 
   const signOutCloudAdmin = useCallback(async () => {
     setCloudError(null);
@@ -762,11 +857,18 @@ export const PlcProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setCloudError(null);
     setCloudNotice(null);
     try {
-      const result = await syncAllLocalPublicAssetsToCloud(stateRef.current, user.uid);
+      const publicRes = await syncAllLocalPublicAssetsToCloud(stateRef.current, user.uid);
+      const privateRes = await syncAllPrivatePracticeToCloud(stateRef.current, user.uid);
       setCloudNotice(
-        `Synced permanently to cloud: ${result.mediaCount} brand photos, ${result.execCount} executive profiles, and ${result.blogCount} published articles.`
+        `Synced permanently to Firebase Cloud: ${publicRes.mediaCount} photos, ${publicRes.execCount} profiles, ${publicRes.blogCount} published blogs, ${privateRes.diariesCount} daily diaries, ${privateRes.clientsCount} clients, ${privateRes.casesCount} cases (${privateRes.totalSynced} private records total).`
       );
-      return result;
+      return {
+        ...publicRes,
+        privateCount: privateRes.totalSynced,
+        diariesCount: privateRes.diariesCount,
+        clientsCount: privateRes.clientsCount,
+        casesCount: privateRes.casesCount,
+      };
     } catch (err) {
       setCloudError(formatCloudError(err));
       return null;
@@ -950,10 +1052,10 @@ export const PlcProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const now = new Date().toISOString();
       const newOwner: ChamberUser = {
         id: makeId('usr'),
-        fullName: fullName.trim() || 'Advocate Sayed Shafayat',
+        fullName: fullName.trim() || FOUNDER_FULL_NAME,
         email: email.trim().toLowerCase(),
         role: 'owner',
-        designation: 'Founder / Owner — Pakistan Lawyers Company',
+        designation: FOUNDER_DESIGNATION,
         passwordHash: hash,
         active: true,
         mfaEnabled: false,
@@ -1022,8 +1124,8 @@ export const PlcProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     (role: UserRole) => {
       const profiles: Record<UserRole, { name: string; designation: string; email: string }> = {
         owner: {
-          name: 'Advocate Sayed Shafayat',
-          designation: 'Founder / Owner — Super Admin',
+          name: FOUNDER_FULL_NAME,
+          designation: FOUNDER_DESIGNATION,
           email: 'owner@plc.local',
         },
         advocate: {
@@ -1203,19 +1305,25 @@ export const PlcProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         services: [...prev.services, next],
         auditLogs: appendLog(prev, 'Service Added', `Added practice area: ${next.title} (${next.status}).`),
       }));
+      runCloudWrite((uid) => savePrivateItemToCloud('services', next.id, next, uid));
     },
-    [appendLog]
+    [appendLog, runCloudWrite]
   );
 
   const updateService = useCallback(
     (id: string, patch: Partial<LegalService>) => {
+      const existing = stateRef.current.services.find((s) => s.id === id);
+      const merged = existing ? { ...existing, ...patch } : null;
       setState((prev) => ({
         ...prev,
         services: prev.services.map((s) => (s.id === id ? { ...s, ...patch } : s)),
         auditLogs: appendLog(prev, 'Service Updated', `Updated practice area ${id}.`),
       }));
+      if (merged) {
+        runCloudWrite((uid) => savePrivateItemToCloud('services', merged.id, merged, uid));
+      }
     },
-    [appendLog]
+    [appendLog, runCloudWrite]
   );
 
   const removeService = useCallback(
@@ -1225,8 +1333,9 @@ export const PlcProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         services: prev.services.filter((s) => s.id !== id),
         auditLogs: appendLog(prev, 'Service Removed', `Removed practice area ${id}.`, 'warning'),
       }));
+      runCloudWrite(() => deletePrivateItemFromCloud('services', id));
     },
-    [appendLog]
+    [appendLog, runCloudWrite]
   );
 
   const saveBlog = useCallback(
@@ -1251,12 +1360,19 @@ export const PlcProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ),
       }));
       if (record.published) {
-        runCloudWrite(
-          (uid) => savePublicBlogToCloud(record, uid),
-          'Published article and cover photo saved permanently to cloud.'
-        );
-      } else if (existing?.published) {
-        runCloudWrite(() => deletePublicBlogFromCloud(record.id));
+        runCloudWrite(async (uid) => {
+          await savePublicBlogToCloud(record, uid);
+          if (existing && !existing.published) {
+            await deletePrivateItemFromCloud('blogDrafts', record.id);
+          }
+        }, 'Published article and cover photo saved permanently to cloud.');
+      } else {
+        runCloudWrite(async (uid) => {
+          await savePrivateItemToCloud('blogDrafts', record.id, record, uid);
+          if (existing?.published) {
+            await deletePublicBlogFromCloud(record.id);
+          }
+        }, 'Blog draft saved securely to private cloud.');
       }
       return record;
     },
@@ -1271,7 +1387,10 @@ export const PlcProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         blogComments: prev.blogComments.filter((c) => c.blogId !== id),
         auditLogs: appendLog(prev, 'Blog Article Deleted', `Deleted article ${id}.`, 'warning'),
       }));
-      runCloudWrite(() => deletePublicBlogFromCloud(id));
+      runCloudWrite(async () => {
+        await deletePublicBlogFromCloud(id);
+        await deletePrivateItemFromCloud('blogDrafts', id);
+      });
     },
     [appendLog, runCloudWrite]
   );
@@ -1293,13 +1412,17 @@ export const PlcProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ),
       }));
       if (target) {
+        const updatedRecord = { ...target, published: nextPub, updatedAt };
         if (nextPub) {
-          runCloudWrite(
-            (uid) => savePublicBlogToCloud({ ...target, published: true, updatedAt }, uid),
-            'Article published permanently to cloud.'
-          );
+          runCloudWrite(async (uid) => {
+            await savePublicBlogToCloud(updatedRecord, uid);
+            await deletePrivateItemFromCloud('blogDrafts', id);
+          }, 'Article published permanently to cloud.');
         } else {
-          runCloudWrite(() => deletePublicBlogFromCloud(id));
+          runCloudWrite(async (uid) => {
+            await deletePublicBlogFromCloud(id);
+            await savePrivateItemToCloud('blogDrafts', id, updatedRecord, uid);
+          }, 'Article moved to private cloud drafts.');
         }
       }
     },
@@ -1342,35 +1465,45 @@ export const PlcProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const updateBlogCommentStatus = useCallback(
     (id: string, status: BlogComment['status']) => {
+      const target = stateRef.current.blogComments.find((c) => c.id === id);
+      const updated = target ? { ...target, status } : null;
       setState((prev) => ({
         ...prev,
         blogComments: prev.blogComments.map((c) => (c.id === id ? { ...c, status } : c)),
         auditLogs: appendLog(prev, 'Blog Comment Moderated', `Comment ${id} marked ${status}.`),
       }));
+      if (updated) {
+        runCloudWrite((uid) => savePrivateItemToCloud('blogComments', updated.id, updated, uid));
+      }
     },
-    [appendLog]
+    [appendLog, runCloudWrite]
   );
 
   const replyToBlogComment = useCallback(
     (id: string, replyText: string) => {
       const clean = replyText.replace(/[<>]/g, '').trim().slice(0, 1200);
+      const target = stateRef.current.blogComments.find((c) => c.id === id);
+      const updated: BlogComment | null = target
+        ? {
+            ...target,
+            advocateReply: clean || undefined,
+            repliedBy: clean ? session?.fullName ?? 'PLC Advocate' : undefined,
+            repliedAt: clean ? new Date().toISOString() : undefined,
+            status: clean ? 'approved' : target.status,
+          }
+        : null;
       setState((prev) => ({
         ...prev,
         blogComments: prev.blogComments.map((c) =>
-          c.id === id
-            ? {
-                ...c,
-                advocateReply: clean || undefined,
-                repliedBy: clean ? session?.fullName ?? 'PLC Advocate' : undefined,
-                repliedAt: clean ? new Date().toISOString() : undefined,
-                status: clean ? 'approved' : c.status,
-              }
-            : c
+          c.id === id && updated ? updated : c
         ),
         auditLogs: appendLog(prev, 'Blog Comment Replied', `Advocate reply saved for comment ${id}.`),
       }));
+      if (updated) {
+        runCloudWrite((uid) => savePrivateItemToCloud('blogComments', updated.id, updated, uid));
+      }
     },
-    [appendLog, session?.fullName]
+    [appendLog, runCloudWrite, session?.fullName]
   );
 
   const deleteBlogComment = useCallback(
@@ -1380,8 +1513,9 @@ export const PlcProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         blogComments: prev.blogComments.filter((c) => c.id !== id),
         auditLogs: appendLog(prev, 'Blog Comment Deleted', `Deleted comment ${id}.`, 'warning'),
       }));
+      runCloudWrite(() => deletePrivateItemFromCloud('blogComments', id));
     },
-    [appendLog]
+    [appendLog, runCloudWrite]
   );
 
   const updateSettings = useCallback(
@@ -1413,19 +1547,26 @@ export const PlcProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         enquiries: [full, ...prev.enquiries],
         auditLogs: appendLog(prev, 'Consultation Enquiry Received', `New consultation enquiry logged from ${full.fullName} (${full.city}).`, 'info', 'Public Website', 'public'),
       }));
+      // Only write directly to private cloud if an authorized Cloud Admin is currently connected
+      runCloudWrite((uid) => savePrivateItemToCloud('enquiries', full.id, full, uid));
     },
-    [appendLog]
+    [appendLog, runCloudWrite]
   );
 
   const updateEnquiryStatus = useCallback(
     (id: string, status: ContactEnquiry['status']) => {
+      const target = stateRef.current.enquiries.find((e) => e.id === id);
+      const updated = target ? { ...target, status } : null;
       setState((prev) => ({
         ...prev,
         enquiries: prev.enquiries.map((e) => (e.id === id ? { ...e, status } : e)),
         auditLogs: appendLog(prev, 'Enquiry Status Changed', `Enquiry ${id} marked ${status}.`),
       }));
+      if (updated) {
+        runCloudWrite((uid) => savePrivateItemToCloud('enquiries', updated.id, updated, uid));
+      }
     },
-    [appendLog]
+    [appendLog, runCloudWrite]
   );
 
   const deleteEnquiry = useCallback(
@@ -1435,8 +1576,9 @@ export const PlcProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         enquiries: prev.enquiries.filter((e) => e.id !== id),
         auditLogs: appendLog(prev, 'Enquiry Deleted', `Deleted enquiry ${id}.`, 'warning'),
       }));
+      runCloudWrite(() => deletePrivateItemFromCloud('enquiries', id));
     },
-    [appendLog]
+    [appendLog, runCloudWrite]
   );
 
   const saveClient = useCallback(
@@ -1459,29 +1601,35 @@ export const PlcProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ),
         };
       });
+      runCloudWrite(
+        (uid) => savePrivateItemToCloud('clients', record.id, record, uid),
+        'Client record saved securely to Firebase Cloud.'
+      );
       return record;
     },
-    [appendLog]
+    [appendLog, runCloudWrite]
   );
 
   const toggleArchiveClient = useCallback(
     (id: string) => {
-      setState((prev) => {
-        const target = prev.clients.find((c) => c.id === id);
-        return {
-          ...prev,
-          clients: prev.clients.map((c) =>
-            c.id === id ? { ...c, archived: !c.archived, lastUpdated: new Date().toISOString() } : c
-          ),
-          auditLogs: appendLog(
-            prev,
-            target?.archived ? 'Client Restored' : 'Client Archived',
-            `${target?.fullName || id} archive state updated.`
-          ),
-        };
-      });
+      const target = stateRef.current.clients.find((c) => c.id === id);
+      const updated = target
+        ? { ...target, archived: !target.archived, lastUpdated: new Date().toISOString() }
+        : null;
+      setState((prev) => ({
+        ...prev,
+        clients: prev.clients.map((c) => (c.id === id && updated ? updated : c)),
+        auditLogs: appendLog(
+          prev,
+          target?.archived ? 'Client Restored' : 'Client Archived',
+          `${target?.fullName || id} archive state updated.`
+        ),
+      }));
+      if (updated) {
+        runCloudWrite((uid) => savePrivateItemToCloud('clients', updated.id, updated, uid));
+      }
     },
-    [appendLog]
+    [appendLog, runCloudWrite]
   );
 
   const deleteClient = useCallback(
@@ -1494,8 +1642,9 @@ export const PlcProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           auditLogs: appendLog(prev, 'Client Deleted', `Deleted client ${target?.fullName || id}.`, 'warning'),
         };
       });
+      runCloudWrite(() => deletePrivateItemFromCloud('clients', id));
     },
-    [appendLog]
+    [appendLog, runCloudWrite]
   );
 
   const saveCase = useCallback(
@@ -1524,9 +1673,13 @@ export const PlcProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ),
         };
       });
+      runCloudWrite(
+        (uid) => savePrivateItemToCloud('cases', record.id, record, uid),
+        'Case record saved securely to Firebase Cloud.'
+      );
       return record;
     },
-    [appendLog]
+    [appendLog, runCloudWrite]
   );
 
   const deleteCase = useCallback(
@@ -1539,55 +1692,62 @@ export const PlcProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           auditLogs: appendLog(prev, 'Case Deleted', `Deleted case ${target?.caseTitle || id}.`, 'warning'),
         };
       });
+      runCloudWrite(() => deletePrivateItemFromCloud('cases', id));
     },
-    [appendLog]
+    [appendLog, runCloudWrite]
   );
 
   const addCaseTimelineEntry = useCallback(
     (caseId: string, stage: string, note: string) => {
+      const existing = stateRef.current.cases.find((c) => c.id === caseId);
+      const updated: CaseRecord | null = existing
+        ? {
+            ...existing,
+            lastUpdated: new Date().toISOString(),
+            timeline: [
+              ...existing.timeline,
+              {
+                id: makeId('tl'),
+                date: new Date().toISOString().slice(0, 10),
+                stage,
+                note,
+                actor: session?.fullName ?? 'Authorised Staff',
+              },
+            ],
+          }
+        : null;
       setState((prev) => ({
         ...prev,
-        cases: prev.cases.map((c) =>
-          c.id === caseId
-            ? {
-                ...c,
-                lastUpdated: new Date().toISOString(),
-                timeline: [
-                  ...c.timeline,
-                  {
-                    id: makeId('tl'),
-                    date: new Date().toISOString().slice(0, 10),
-                    stage,
-                    note,
-                    actor: session?.fullName ?? 'Authorised Staff',
-                  },
-                ],
-              }
-            : c
-        ),
+        cases: prev.cases.map((c) => (c.id === caseId && updated ? updated : c)),
         auditLogs: appendLog(prev, 'Case Timeline Updated', `${stage} added to case ${caseId}.`),
       }));
+      if (updated) {
+        runCloudWrite((uid) => savePrivateItemToCloud('cases', updated.id, updated, uid));
+      }
     },
-    [appendLog, session?.fullName]
+    [appendLog, runCloudWrite, session?.fullName]
   );
 
   const deleteCaseTimelineEntry = useCallback(
     (caseId: string, entryId: string) => {
+      const existing = stateRef.current.cases.find((c) => c.id === caseId);
+      const updated: CaseRecord | null = existing
+        ? {
+            ...existing,
+            lastUpdated: new Date().toISOString(),
+            timeline: existing.timeline.filter((item) => item.id !== entryId),
+          }
+        : null;
       setState((prev) => ({
         ...prev,
-        cases: prev.cases.map((c) =>
-          c.id === caseId
-            ? {
-                ...c,
-                lastUpdated: new Date().toISOString(),
-                timeline: c.timeline.filter((item) => item.id !== entryId),
-              }
-            : c
-        ),
+        cases: prev.cases.map((c) => (c.id === caseId && updated ? updated : c)),
         auditLogs: appendLog(prev, 'Case Timeline Entry Removed', `Removed timeline entry ${entryId} from case ${caseId}.`, 'warning'),
       }));
+      if (updated) {
+        runCloudWrite((uid) => savePrivateItemToCloud('cases', updated.id, updated, uid));
+      }
     },
-    [appendLog]
+    [appendLog, runCloudWrite]
   );
 
   const saveHearing = useCallback(
@@ -1601,8 +1761,12 @@ export const PlcProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           auditLogs: appendLog(prev, exists ? 'Hearing Updated' : 'Hearing Scheduled', `${record.caseNumber} on ${record.hearingDate} (${record.courtName || 'Court TBD'}).`),
         };
       });
+      runCloudWrite(
+        (uid) => savePrivateItemToCloud('hearings', record.id, record, uid),
+        'Hearing saved securely to Firebase Cloud.'
+      );
     },
-    [appendLog]
+    [appendLog, runCloudWrite]
   );
 
   const deleteHearing = useCallback(
@@ -1612,8 +1776,9 @@ export const PlcProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         hearings: prev.hearings.filter((h) => h.id !== id),
         auditLogs: appendLog(prev, 'Hearing Deleted', `Deleted hearing record ${id}.`, 'warning'),
       }));
+      runCloudWrite(() => deletePrivateItemFromCloud('hearings', id));
     },
-    [appendLog]
+    [appendLog, runCloudWrite]
   );
 
   const saveCourt = useCallback(
@@ -1627,8 +1792,9 @@ export const PlcProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           auditLogs: appendLog(prev, 'Court Directory Updated', `${record.courtName} (${record.bench || 'General'}).`),
         };
       });
+      runCloudWrite((uid) => savePrivateItemToCloud('courts', record.id, record, uid));
     },
-    [appendLog]
+    [appendLog, runCloudWrite]
   );
 
   const removeCourt = useCallback(
@@ -1638,8 +1804,9 @@ export const PlcProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         courts: prev.courts.filter((c) => c.id !== id),
         auditLogs: appendLog(prev, 'Court Entry Removed', `Removed court ${id}.`, 'warning'),
       }));
+      runCloudWrite(() => deletePrivateItemFromCloud('courts', id));
     },
-    [appendLog]
+    [appendLog, runCloudWrite]
   );
 
   const saveJudge = useCallback(
@@ -1653,8 +1820,9 @@ export const PlcProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           auditLogs: appendLog(prev, 'Judge Directory Updated', `${record.judgeName} — ${record.courtName}.`),
         };
       });
+      runCloudWrite((uid) => savePrivateItemToCloud('judges', record.id, record, uid));
     },
-    [appendLog]
+    [appendLog, runCloudWrite]
   );
 
   const removeJudge = useCallback(
@@ -1664,30 +1832,35 @@ export const PlcProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         judges: prev.judges.filter((j) => j.id !== id),
         auditLogs: appendLog(prev, 'Judge Entry Removed', `Removed judge entry ${id}.`, 'warning'),
       }));
+      runCloudWrite(() => deletePrivateItemFromCloud('judges', id));
     },
-    [appendLog]
+    [appendLog, runCloudWrite]
   );
 
   const saveCalendarEvent = useCallback(
     (evData: Omit<CalendarEvent, 'id' | 'createdAt'> & { id?: string }) => {
       const now = new Date().toISOString();
-      setState((prev) => {
-        const existing = evData.id ? prev.calendarEvents.find((e) => e.id === evData.id) : undefined;
-        const record: CalendarEvent = {
-          ...evData,
-          id: existing?.id ?? makeId('ev'),
-          createdAt: existing?.createdAt ?? now,
-        };
-        return {
-          ...prev,
-          calendarEvents: existing
-            ? prev.calendarEvents.map((e) => (e.id === record.id ? record : e))
-            : [record, ...prev.calendarEvents],
-          auditLogs: appendLog(prev, existing ? 'Calendar Event Updated' : 'Appointment / Event Scheduled', `${record.eventType}: ${record.title} on ${record.date} ${record.startTime}.`),
-        };
-      });
+      const existing = evData.id
+        ? stateRef.current.calendarEvents.find((e) => e.id === evData.id)
+        : undefined;
+      const record: CalendarEvent = {
+        ...evData,
+        id: existing?.id ?? makeId('ev'),
+        createdAt: existing?.createdAt ?? now,
+      };
+      setState((prev) => ({
+        ...prev,
+        calendarEvents: existing
+          ? prev.calendarEvents.map((e) => (e.id === record.id ? record : e))
+          : [record, ...prev.calendarEvents],
+        auditLogs: appendLog(prev, existing ? 'Calendar Event Updated' : 'Appointment / Event Scheduled', `${record.eventType}: ${record.title} on ${record.date} ${record.startTime}.`),
+      }));
+      runCloudWrite(
+        (uid) => savePrivateItemToCloud('calendarEvents', record.id, record, uid),
+        'Calendar event saved securely to Firebase Cloud.'
+      );
     },
-    [appendLog]
+    [appendLog, runCloudWrite]
   );
 
   const deleteCalendarEvent = useCallback(
@@ -1697,60 +1870,71 @@ export const PlcProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         calendarEvents: prev.calendarEvents.filter((e) => e.id !== id),
         auditLogs: appendLog(prev, 'Calendar Event Removed', `Removed event ${id}.`, 'warning'),
       }));
+      runCloudWrite(() => deletePrivateItemFromCloud('calendarEvents', id));
     },
-    [appendLog]
+    [appendLog, runCloudWrite]
   );
 
   const saveDiaryNote = useCallback(
     (note: Omit<DailyDiaryNote, 'updatedAt' | 'updatedBy'>) => {
+      const fullNote: DailyDiaryNote = {
+        ...note,
+        updatedBy: session?.fullName ?? 'Authorised Staff',
+        updatedAt: new Date().toISOString(),
+      };
       setState((prev) => ({
         ...prev,
         diaryNotes: {
           ...prev.diaryNotes,
-          [note.date]: {
-            ...note,
-            updatedBy: session?.fullName ?? 'Authorised Staff',
-            updatedAt: new Date().toISOString(),
-          },
+          [note.date]: fullNote,
         },
         auditLogs: appendLog(prev, 'Daily Diary Updated', `Updated daily diary record for ${note.date}.`),
       }));
+      runCloudWrite(
+        (uid) => savePrivateItemToCloud('diaryNotes', fullNote.date, fullNote, uid),
+        `Daily diary for ${fullNote.date} saved permanently to Firebase Cloud.`
+      );
     },
-    [appendLog, session?.fullName]
+    [appendLog, runCloudWrite, session?.fullName]
   );
 
   const saveFollowUp = useCallback(
     (taskData: Omit<FollowUpTask, 'id' | 'createdAt'> & { id?: string }) => {
       const now = new Date().toISOString();
-      setState((prev) => {
-        const existing = taskData.id ? prev.followUps.find((t) => t.id === taskData.id) : undefined;
-        const record: FollowUpTask = {
-          ...taskData,
-          id: existing?.id ?? makeId('fu'),
-          createdAt: existing?.createdAt ?? now,
-        };
-        return {
-          ...prev,
-          followUps: existing ? prev.followUps.map((t) => (t.id === record.id ? record : t)) : [record, ...prev.followUps],
-          auditLogs: appendLog(prev, existing ? 'Follow-up Updated' : 'Follow-up Created', `${record.title} (Due ${record.dueDate}).`),
-        };
-      });
+      const existing = taskData.id
+        ? stateRef.current.followUps.find((t) => t.id === taskData.id)
+        : undefined;
+      const record: FollowUpTask = {
+        ...taskData,
+        id: existing?.id ?? makeId('fu'),
+        createdAt: existing?.createdAt ?? now,
+      };
+      setState((prev) => ({
+        ...prev,
+        followUps: existing
+          ? prev.followUps.map((t) => (t.id === record.id ? record : t))
+          : [record, ...prev.followUps],
+        auditLogs: appendLog(prev, existing ? 'Follow-up Updated' : 'Follow-up Created', `${record.title} (Due ${record.dueDate}).`),
+      }));
+      runCloudWrite((uid) => savePrivateItemToCloud('followUps', record.id, record, uid));
     },
-    [appendLog]
+    [appendLog, runCloudWrite]
   );
 
   const toggleFollowUpComplete = useCallback(
     (id: string) => {
-      setState((prev) => {
-        const target = prev.followUps.find((t) => t.id === id);
-        return {
-          ...prev,
-          followUps: prev.followUps.map((t) => (t.id === id ? { ...t, completed: !t.completed } : t)),
-          auditLogs: appendLog(prev, 'Reminder Completed', `${target?.title || id} marked ${target?.completed ? 'pending' : 'completed'}.`),
-        };
-      });
+      const target = stateRef.current.followUps.find((t) => t.id === id);
+      const updated = target ? { ...target, completed: !target.completed } : null;
+      setState((prev) => ({
+        ...prev,
+        followUps: prev.followUps.map((t) => (t.id === id && updated ? updated : t)),
+        auditLogs: appendLog(prev, 'Reminder Completed', `${target?.title || id} marked ${target?.completed ? 'pending' : 'completed'}.`),
+      }));
+      if (updated) {
+        runCloudWrite((uid) => savePrivateItemToCloud('followUps', updated.id, updated, uid));
+      }
     },
-    [appendLog]
+    [appendLog, runCloudWrite]
   );
 
   const deleteFollowUp = useCallback(
@@ -1760,8 +1944,9 @@ export const PlcProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         followUps: prev.followUps.filter((t) => t.id !== id),
         auditLogs: appendLog(prev, 'Follow-up Deleted', `Deleted follow-up ${id}.`, 'warning'),
       }));
+      runCloudWrite(() => deletePrivateItemFromCloud('followUps', id));
     },
-    [appendLog]
+    [appendLog, runCloudWrite]
   );
 
   const saveLegalDocument = useCallback(
@@ -1774,12 +1959,12 @@ export const PlcProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     ): LegalDocumentRecord => {
       const now = new Date().toISOString();
       const actor = session?.fullName ?? docData.createdBy ?? 'Advocate';
-      let resultDoc!: LegalDocumentRecord;
+      const existing = docData.id
+        ? stateRef.current.documents.find((d) => d.id === docData.id)
+        : undefined;
 
-      setState((prev) => {
-        const existing = docData.id ? prev.documents.find((d) => d.id === docData.id) : undefined;
-        if (!existing) {
-          resultDoc = {
+      const resultDoc: LegalDocumentRecord = !existing
+        ? {
             id: makeId('doc'),
             title: docData.title,
             clientId: docData.clientId,
@@ -1805,82 +1990,84 @@ export const PlcProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             lastModified: now,
             aiGenerated: docData.aiGenerated,
             redactedUsed: docData.redactedUsed,
-          };
-          return {
-            ...prev,
-            documents: [resultDoc, ...prev.documents],
-            auditLogs: appendLog(prev, 'Draft Created', `Saved legal document "${resultDoc.title}" (${resultDoc.language.toUpperCase()} v1).`),
-          };
-        }
+          }
+        : (() => {
+            const nextVer = docData.saveAsNewVersion ? existing.versionNumber + 1 : existing.versionNumber;
+            const nextVersions = docData.saveAsNewVersion
+              ? [
+                  ...existing.versions,
+                  {
+                    version: nextVer,
+                    content: docData.content,
+                    savedAt: now,
+                    savedBy: actor,
+                    note: docData.versionNote || `Saved as v${nextVer}`,
+                  },
+                ]
+              : existing.versions.map((v) =>
+                  v.version === existing.versionNumber
+                    ? { ...v, content: docData.content, savedAt: now, savedBy: actor }
+                    : v
+                );
+            return {
+              ...existing,
+              title: docData.title,
+              clientId: docData.clientId,
+              clientName: docData.clientName,
+              caseId: docData.caseId,
+              caseNumber: docData.caseNumber,
+              language: docData.language,
+              documentType: docData.documentType,
+              content: docData.content,
+              status: docData.status,
+              versionNumber: nextVer,
+              versions: nextVersions,
+              lastModified: now,
+            };
+          })();
 
-        const nextVer = docData.saveAsNewVersion ? existing.versionNumber + 1 : existing.versionNumber;
-        const nextVersions = docData.saveAsNewVersion
-          ? [
-              ...existing.versions,
-              {
-                version: nextVer,
-                content: docData.content,
-                savedAt: now,
-                savedBy: actor,
-                note: docData.versionNote || `Saved as v${nextVer}`,
-              },
-            ]
-          : existing.versions.map((v) =>
-              v.version === existing.versionNumber
-                ? { ...v, content: docData.content, savedAt: now, savedBy: actor }
-                : v
-            );
+      setState((prev) => ({
+        ...prev,
+        documents: existing
+          ? prev.documents.map((d) => (d.id === resultDoc.id ? resultDoc : d))
+          : [resultDoc, ...prev.documents],
+        auditLogs: appendLog(
+          prev,
+          !existing ? 'Draft Created' : docData.saveAsNewVersion ? 'Draft Version Saved' : 'Draft Updated',
+          !existing
+            ? `Saved legal document "${resultDoc.title}" (${resultDoc.language.toUpperCase()} v1).`
+            : `"${resultDoc.title}" saved as v${resultDoc.versionNumber}.`
+        ),
+      }));
 
-        resultDoc = {
-          ...existing,
-          title: docData.title,
-          clientId: docData.clientId,
-          clientName: docData.clientName,
-          caseId: docData.caseId,
-          caseNumber: docData.caseNumber,
-          language: docData.language,
-          documentType: docData.documentType,
-          content: docData.content,
-          status: docData.status,
-          versionNumber: nextVer,
-          versions: nextVersions,
-          lastModified: now,
-        };
-
-        return {
-          ...prev,
-          documents: prev.documents.map((d) => (d.id === resultDoc.id ? resultDoc : d)),
-          auditLogs: appendLog(
-            prev,
-            docData.saveAsNewVersion ? 'Draft Version Saved' : 'Draft Updated',
-            `"${resultDoc.title}" saved as v${nextVer}.`
-          ),
-        };
-      });
+      runCloudWrite(
+        (uid) => savePrivateItemToCloud('documents', resultDoc.id, resultDoc, uid),
+        `Legal document "${resultDoc.title}" saved securely to Firebase Cloud.`
+      );
 
       return resultDoc;
     },
-    [appendLog, session?.fullName]
+    [appendLog, runCloudWrite, session?.fullName]
   );
 
   const updateDocumentStatus = useCallback(
     (id: string, status: LegalDocumentRecord['status']) => {
-      setState((prev) => {
-        const target = prev.documents.find((d) => d.id === id);
-        return {
-          ...prev,
-          documents: prev.documents.map((d) =>
-            d.id === id ? { ...d, status, lastModified: new Date().toISOString() } : d
-          ),
-          auditLogs: appendLog(
-            prev,
-            status === 'Approved' ? 'Draft Approved' : 'Document Status Updated',
-            `"${target?.title || id}" marked ${status}.`
-          ),
-        };
-      });
+      const target = stateRef.current.documents.find((d) => d.id === id);
+      const updated = target ? { ...target, status, lastModified: new Date().toISOString() } : null;
+      setState((prev) => ({
+        ...prev,
+        documents: prev.documents.map((d) => (d.id === id && updated ? updated : d)),
+        auditLogs: appendLog(
+          prev,
+          status === 'Approved' ? 'Draft Approved' : 'Document Status Updated',
+          `"${target?.title || id}" marked ${status}.`
+        ),
+      }));
+      if (updated) {
+        runCloudWrite((uid) => savePrivateItemToCloud('documents', updated.id, updated, uid));
+      }
     },
-    [appendLog]
+    [appendLog, runCloudWrite]
   );
 
   const deleteLegalDocument = useCallback(
@@ -1893,8 +2080,9 @@ export const PlcProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           auditLogs: appendLog(prev, 'Document Deleted', `Deleted document "${target?.title || id}".`, 'warning'),
         };
       });
+      runCloudWrite(() => deletePrivateItemFromCloud('documents', id));
     },
-    [appendLog]
+    [appendLog, runCloudWrite]
   );
 
   const loadDemoRecords = useCallback(() => {

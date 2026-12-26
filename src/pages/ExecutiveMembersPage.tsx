@@ -63,15 +63,20 @@ export const ExecutiveMembersPage: React.FC = () => {
               </div>
 
               <div className="lg:col-span-7">
-                <p className="text-xs font-semibold tracking-[0.16em] text-[#C5A56A] mb-3">
+                <p className="text-xs font-extrabold tracking-[0.18em] uppercase text-[#E4C27A] mb-3">
                   Executive Member 01 · Founder
                 </p>
-                <h2 className="font-display text-4xl sm:text-5xl text-white leading-tight">
+                <h2 className="font-display font-bold text-3xl sm:text-[46px] leading-[1.14] text-transparent bg-clip-text bg-gradient-to-r from-[#FFF4D6] via-[#E6C57E] to-[#C5A56A] drop-shadow-[0_2px_10px_rgba(0,0,0,0.4)]">
                   {founder.fullName}
                 </h2>
-                <p className="mt-2 text-base font-medium text-[#C5A56A]">
-                  {founder.designation}
-                </p>
+                <div className="mt-4 pl-4 border-l-4 border-[#C5A56A] space-y-1">
+                  <p className="text-base sm:text-lg font-extrabold tracking-[0.06em] uppercase text-white">
+                    Advocate High Court
+                  </p>
+                  <p className="text-sm sm:text-base font-bold tracking-[0.02em] text-[#E6C57E]">
+                    Founder of Pakistan Lawyer&apos;s Company
+                  </p>
+                </div>
                 <p className="mt-6 text-[15px] leading-[1.8] text-[#BFC8C4] max-w-xl">
                   {founder.shortBio}
                 </p>

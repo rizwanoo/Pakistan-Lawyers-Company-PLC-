@@ -5,13 +5,17 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  Download,
+  FileText,
   Plus,
   Search,
   Trash2,
 } from 'lucide-react';
 import { usePlc } from '../../context/PlcContext';
 import { getTodayPKT } from '../../data/defaults';
+import { downloadAllDiariesPdf, downloadDailyDiaryPdf } from '../../lib/exportReportsPdf';
 import type { CalendarEvent, CalendarEventType } from '../../types/plc';
+import { CloudSyncBar } from './CloudSyncBar';
 
 const EVENT_TYPES: CalendarEventType[] = [
   'Client Meeting',
@@ -59,7 +63,7 @@ export const CalendarDiaryModule: React.FC<Props> = ({ initialMode = 'calendar' 
   const [courtName, setCourtName] = useState('');
   const [judgeName, setJudgeName] = useState('');
   const [courtLocation, setCourtLocation] = useState('Sialkot');
-  const [assignedAdvocate, setAssignedAdvocate] = useState('Advocate Sayed Shafayat');
+  const [assignedAdvocate, setAssignedAdvocate] = useState('PeerZada Syed Shafayat Asghar Gillani');
   const [discussionNotes, setDiscussionNotes] = useState('');
   const [followUpRequirements, setFollowUpRequirements] = useState('');
   const [status, setStatus] = useState<CalendarEvent['status']>('Scheduled');
@@ -99,7 +103,7 @@ export const CalendarDiaryModule: React.FC<Props> = ({ initialMode = 'calendar' 
     setCourtName('');
     setJudgeName('');
     setCourtLocation('Sialkot');
-    setAssignedAdvocate(state.executives[0]?.fullName ?? 'Advocate Sayed Shafayat');
+    setAssignedAdvocate(state.executives[0]?.fullName ?? 'PeerZada Syed Shafayat Asghar Gillani');
     setDiscussionNotes('');
     setFollowUpRequirements('');
     setStatus('Scheduled');
@@ -234,10 +238,12 @@ export const CalendarDiaryModule: React.FC<Props> = ({ initialMode = 'calendar' 
   }, [selectedDate]);
 
   const dayEvents = filteredEvents.filter((ev) => ev.date === selectedDate);
+  const dayHearings = state.hearings.filter((h) => h.hearingDate === selectedDate);
   const monthLabel = selectedObj.toLocaleDateString('en-PK', { month: 'long', year: 'numeric' });
 
   return (
     <div className="space-y-6">
+      <CloudSyncBar />
       {/* Toolbar */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 sm:gap-4 bg-white border border-[#174A32]/15 p-3.5 sm:p-4">
         <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2.5 sm:gap-3">
@@ -297,6 +303,14 @@ export const CalendarDiaryModule: React.FC<Props> = ({ initialMode = 'calendar' 
               className="pl-8 pr-3 py-2 text-xs border border-[#174A32]/20 bg-[#FAF9F4] w-full sm:w-52 outline-none focus:border-[#064D2C]"
             />
           </div>
+          <button
+            type="button"
+            onClick={() => downloadAllDiariesPdf(state)}
+            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 sm:py-2 bg-[#C5A56A] text-[#101411] text-xs font-bold hover:bg-[#d6b77b] cursor-pointer whitespace-nowrap w-full sm:w-auto"
+          >
+            <Download className="w-3.5 h-3.5" />
+            All Diaries PDF
+          </button>
           <button
             type="button"
             onClick={() => openNewEvent('Client Meeting')}
@@ -535,6 +549,14 @@ export const CalendarDiaryModule: React.FC<Props> = ({ initialMode = 'calendar' 
                 >
                   + Follow-up
                 </button>
+                <button
+                  type="button"
+                  onClick={() => downloadDailyDiaryPdf(selectedDate, existingDiary, dayEvents, dayHearings)}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold border border-[#064D2C] bg-[#EDF4EF] text-[#064D2C] hover:bg-[#ddebe1] cursor-pointer"
+                >
+                  <FileText className="w-3.5 h-3.5" />
+                  Download Diary PDF
+                </button>
               </div>
             </div>
 
@@ -632,14 +654,24 @@ export const CalendarDiaryModule: React.FC<Props> = ({ initialMode = 'calendar' 
                 className="mt-1 w-full px-3 py-2 text-xs border border-[#174A32]/20 bg-[#FAF9F4] outline-none focus:border-[#064D2C]"
               />
             </label>
-            <div className="flex items-center justify-between gap-3">
-              <button
-                type="button"
-                onClick={handleSaveDiary}
-                className="px-5 py-2.5 bg-[#064D2C] text-white text-xs font-bold hover:bg-[#08783C] cursor-pointer"
-              >
-                Update Daily Notes
-              </button>
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleSaveDiary}
+                  className="px-5 py-2.5 bg-[#064D2C] text-white text-xs font-bold hover:bg-[#08783C] cursor-pointer"
+                >
+                  Update Daily Notes
+                </button>
+                <button
+                  type="button"
+                  onClick={() => downloadDailyDiaryPdf(selectedDate, existingDiary, dayEvents, dayHearings)}
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 bg-[#C5A56A] text-[#101411] text-xs font-bold hover:bg-[#d6b77b] cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Save PDF
+                </button>
+              </div>
               {diarySavedMsg && <span className="text-xs font-semibold text-[#08783C]">{diarySavedMsg}</span>}
             </div>
             {existingDiary && (

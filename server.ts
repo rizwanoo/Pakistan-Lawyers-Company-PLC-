@@ -435,7 +435,7 @@ app.post('/api/ai-chat', rateLimit(40, 60_000), async (req: Request, res: Respon
   const executiveList =
     dynamicExecutives.length > 0
       ? dynamicExecutives.map((item: string, idx: number) => `  ${idx + 1}. ${item}`).join('\n')
-      : `  1. Advocate Sayed Shafayat — Founder / Owner, Pakistan Lawyers Company
+      : `  1. PeerZada Syed Shafayat Asghar Gillani — Advocate High Court, Founder of Pakistan Lawyer's Company
   2. Muhammad Iftikhar Khan — Advocate High Court
   3. Malik Yasir Bashir — Advocate
   4. Mian Waqar Nazir — Advocate High Court

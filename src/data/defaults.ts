@@ -10,15 +10,24 @@ export const HERO_COURTHOUSE_IMAGE = '/src/assets/images/hero_courthouse_archite
 export const LEGAL_DESK_IMAGE = '/src/assets/images/legal_services_desk_1798189770923.jpg';
 export const CONSULTATION_ROOM_IMAGE = '/src/assets/images/about_gavel_columns_1798189772297.jpg';
 
+export const FOUNDER_FULL_NAME = 'PeerZada Syed Shafayat Asghar Gillani';
+export const FOUNDER_TITLE = 'Advocate High Court';
+export const FOUNDER_ROLE_LINE = "Founder of Pakistan Lawyer's Company";
+export const FOUNDER_DESIGNATION = `${FOUNDER_TITLE} — ${FOUNDER_ROLE_LINE}`;
+
 export const DEFAULT_EXECUTIVES: ExecutiveMember[] = [
   {
     id: 'exec-sayed-shafayat',
-    fullName: 'Advocate Sayed Shafayat',
-    designation: 'Founder / Owner — Pakistan Lawyers Company',
+    fullName: FOUNDER_FULL_NAME,
+    designation: FOUNDER_DESIGNATION,
     shortBio:
-      'Founder and principal of Pakistan Lawyers Company (PLC), Sialkot. Additional verified biography, qualifications, and bar enrolment details can be added directly by the chamber administrator.',
+      "PeerZada Syed Shafayat Asghar Gillani, Advocate High Court and Founder of Pakistan Lawyer's Company (PLC), Sialkot. Additional verified biography, qualifications, and bar enrolment details can be added directly by the chamber administrator.",
     isFounder: true,
-    verifiedDetails: ['Chamber Location: Sialkot, Punjab, Pakistan', 'Public designation pending final confirmation'],
+    verifiedDetails: [
+      'Chamber Location: Sialkot, Punjab, Pakistan',
+      'Advocate High Court',
+      "Founder of Pakistan Lawyer's Company",
+    ],
     displayOrder: 1,
     visible: true,
   },
@@ -291,7 +300,7 @@ export function createAnonymizedDemoRecords(): Partial<PlcState> {
         caseTitle: 'Client A vs. Respondent X [Demo]',
         caseNumber: 'DEMO-PLC-001',
         natureOfMatter: 'Civil Matter (Demo)',
-        assignedAdvocate: 'Advocate Sayed Shafayat',
+        assignedAdvocate: 'PeerZada Syed Shafayat Asghar Gillani',
         meetingDate: today,
         meetingTime: '11:30',
         hearingDate: nextWeek,
@@ -341,7 +350,7 @@ export function createAnonymizedDemoRecords(): Partial<PlcState> {
         natureOfMatter: 'Civil Matter (Demo)',
         courtName: '[Sample] District & Sessions Court — Sialkot',
         judgeName: '[To Be Confirmed]',
-        assignedAdvocate: 'Advocate Sayed Shafayat',
+        assignedAdvocate: 'PeerZada Syed Shafayat Asghar Gillani',
         filingDate: today,
         currentHearingDate: nextWeek,
         nextHearingDate: nextWeek,
@@ -356,14 +365,14 @@ export function createAnonymizedDemoRecords(): Partial<PlcState> {
             date: today,
             stage: 'Client Registration',
             note: 'Anonymized record opened for workflow preview.',
-            actor: 'Advocate Sayed Shafayat',
+            actor: 'PeerZada Syed Shafayat Asghar Gillani',
           },
           {
             id: 'demo-tl-2',
             date: today,
             stage: 'Initial Consultation',
             note: 'Consultation logged; drafting pending review.',
-            actor: 'Advocate Sayed Shafayat',
+            actor: 'PeerZada Syed Shafayat Asghar Gillani',
           },
         ],
         lastUpdated: now,
@@ -386,7 +395,7 @@ export function createAnonymizedDemoRecords(): Partial<PlcState> {
         nextHearingDate: '',
         notes: 'Demo hearing entry for calendar preview.',
         outcome: 'Pending',
-        assignedAdvocate: 'Advocate Sayed Shafayat',
+        assignedAdvocate: 'PeerZada Syed Shafayat Asghar Gillani',
         status: 'Scheduled',
       },
     ],
@@ -408,7 +417,7 @@ export function createAnonymizedDemoRecords(): Partial<PlcState> {
         courtName: '',
         judgeName: '',
         courtLocation: 'PLC Chamber, Sialkot',
-        assignedAdvocate: 'Advocate Sayed Shafayat',
+        assignedAdvocate: 'PeerZada Syed Shafayat Asghar Gillani',
         discussionNotes: 'Review supplied papers and record follow-up checklist.',
         followUpRequirements: 'Prepare document list.',
         status: 'Scheduled',
@@ -432,7 +441,7 @@ export function createAnonymizedDemoRecords(): Partial<PlcState> {
         courtName: '[Sample] District & Sessions Court — Sialkot',
         judgeName: '[To Be Confirmed]',
         courtLocation: 'Sialkot',
-        assignedAdvocate: 'Advocate Sayed Shafayat',
+        assignedAdvocate: 'PeerZada Syed Shafayat Asghar Gillani',
         discussionNotes: 'Confirm presiding judge and court room before appearance.',
         followUpRequirements: 'Verify cause list.',
         status: 'Scheduled',
@@ -448,7 +457,7 @@ export function createAnonymizedDemoRecords(): Partial<PlcState> {
         caseNumber: 'DEMO-PLC-001',
         dueDate: tomorrow,
         dueTime: '15:00',
-        assignedTo: 'Advocate Sayed Shafayat',
+        assignedTo: 'PeerZada Syed Shafayat Asghar Gillani',
         priority: 'Standard',
         completed: false,
         notes: 'Anonymized sample follow-up task.',

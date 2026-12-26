@@ -5,6 +5,7 @@ import {
   CloudOff,
   CloudUpload,
   Copy,
+  Download,
   ExternalLink,
   Loader2,
   LogOut,
@@ -15,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { usePlc } from '../../context/PlcContext';
+import { downloadCompleteChamberDossierPdf } from '../../lib/exportReportsPdf';
 import { CLOUD_OWNER_EMAIL } from '../../lib/firebase';
 import firebaseConfig from '../../../firebase-applet-config.json';
 
@@ -22,6 +24,7 @@ const FIREBASE_AUTH_SETTINGS_URL = `https://console.firebase.google.com/project/
 
 export const CloudSyncBar: React.FC = () => {
   const {
+    state,
     cloudUser,
     cloudAuthReady,
     isCloudAdmin,
@@ -102,10 +105,10 @@ export const CloudSyncBar: React.FC = () => {
             <CloudOff className="w-5 h-5 text-[#C5A56A] shrink-0 mt-0.5" />
             <div className="space-y-1">
               <p className="text-sm font-bold leading-snug">
-                Connect Google Cloud Sync to Save Photos Permanently
+                Connect Google Cloud Sync to Save Photos, Daily Diaries &amp; All Chamber Data Permanently
               </p>
               <p className="text-xs text-[#EDF4EF]/85 leading-relaxed">
-                Sign in with <span className="font-semibold text-[#C5A56A]">{CLOUD_OWNER_EMAIL}</span> or any client Google email authorized under <span className="font-semibold">Client Handover</span> so uploaded photos, logo, portraits, and published blogs stay permanently live for every visitor.
+                Sign in with <span className="font-semibold text-[#C5A56A]">{CLOUD_OWNER_EMAIL}</span> or any client Google email authorized under <span className="font-semibold">Client Handover</span>. Public photos/blogs stay live for visitors, while private daily diaries, clients, cases &amp; documents stay locked strictly for authorized admins.
               </p>
             </div>
           </div>
@@ -157,7 +160,7 @@ export const CloudSyncBar: React.FC = () => {
                   Cloud Sync Active — {cloudUser.email}
                 </p>
                 <p className="text-[#4F6156] mt-0.5">
-                  Every new photo, logo, portrait, and published blog saves permanently in Firebase Cloud for all visitors.
+                  Photos &amp; published blogs save permanently for visitors. Daily diaries, clients, cases, hearings &amp; documents save privately (admin-only) in Firebase Cloud.
                 </p>
               </div>
             </div>
@@ -173,7 +176,15 @@ export const CloudSyncBar: React.FC = () => {
                 ) : (
                   <CloudUpload className="w-3.5 h-3.5" />
                 )}
-                {localDone ? 'Re-sync Local Photos & Blogs' : 'Sync Existing Local Photos & Blogs to Cloud'}
+                {localDone ? 'Re-sync All Data to Cloud' : 'Sync All Photos & Chamber Records'}
+              </button>
+              <button
+                type="button"
+                onClick={() => downloadCompleteChamberDossierPdf(state)}
+                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 bg-[#C5A56A] text-[#101411] text-xs font-bold hover:bg-[#d6b77b] transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Chamber PDF
               </button>
               <button
                 type="button"

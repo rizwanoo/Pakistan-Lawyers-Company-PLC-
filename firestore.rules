@@ -148,6 +148,35 @@ service cloud.firestore {
         && data.updatedAt == request.time;
     }
 
+    function isValidPrivateBucket(bucket) {
+      return bucket in [
+        'clients',
+        'cases',
+        'hearings',
+        'calendarEvents',
+        'diaryNotes',
+        'courts',
+        'judges',
+        'followUps',
+        'documents',
+        'enquiries',
+        'services',
+        'blogDrafts',
+        'blogComments'
+      ];
+    }
+
+    function isValidPrivateItem(data) {
+      return data.keys().hasAll(['id', 'payloadJson', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'payloadJson', 'updatedBy', 'updatedAt'])
+        && isValidId(data.id)
+        && data.payloadJson is string
+        && data.payloadJson.size() >= 2
+        && data.payloadJson.size() <= 650000
+        && data.updatedBy == request.auth.uid
+        && data.updatedAt == request.time;
+    }
+
     // Connectivity health probe
     match /test/connection {
       allow get: if true;
@@ -247,6 +276,24 @@ service cloud.firestore {
         && isValidPublicSettings(incoming())
         && incoming().diff(existing()).affectedKeys().hasOnly(['consentConfirmedForClientPhoto', 'updatedBy', 'updatedAt']);
       allow delete: if false;
+    }
+
+    // Strictly private admin-only chamber records (daily diaries, clients, cases, hearings, documents, etc.)
+    match /privatePractice/{bucket}/items/{itemId} {
+      allow get: if isAdmin() && isValidPrivateBucket(bucket) && isValidId(itemId);
+      allow list: if isAdmin() && isValidPrivateBucket(bucket);
+      allow create: if isAdmin()
+        && isValidPrivateBucket(bucket)
+        && isValidId(itemId)
+        && isValidPrivateItem(incoming())
+        && incoming().id == itemId;
+      allow update: if isAdmin()
+        && isValidPrivateBucket(bucket)
+        && isValidId(itemId)
+        && isValidPrivateItem(incoming())
+        && incoming().id == existing().id
+        && incoming().diff(existing()).affectedKeys().hasOnly(['payloadJson', 'updatedBy', 'updatedAt']);
+      allow delete: if isAdmin() && isValidPrivateBucket(bucket) && isValidId(itemId);
     }
   }
 }

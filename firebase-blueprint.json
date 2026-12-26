@@ -116,6 +116,18 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["consentConfirmedForClientPhoto", "updatedBy", "updatedAt"]
+    },
+    "PrivatePracticeItem": {
+      "title": "PrivatePracticeItem",
+      "description": "Strictly private admin-only chamber record envelope (daily diaries, clients, cases, hearings, calendar events, follow-ups, courts, judges, legal documents, enquiries, services, blog drafts, and comments).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "payloadJson": { "type": "string", "minLength": 2, "maxLength": 650000 },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "payloadJson", "updatedBy", "updatedAt"]
     }
   },
   "firestore": {
@@ -142,6 +154,10 @@
     "/publicSettings/{settingId}": {
       "schema": { "$ref": "#/entities/PublicChamberSettings" },
       "description": "Non-PII public display configuration (document id: chamber)."
+    },
+    "/privatePractice/{bucket}/items/{itemId}": {
+      "schema": { "$ref": "#/entities/PrivatePracticeItem" },
+      "description": "Strictly admin-only private chamber data buckets including daily diaries, clients, cases, hearings, events, courts, judges, follow-ups, legal documents, enquiries, services, blog drafts, and blog comments."
     }
   }
 }
